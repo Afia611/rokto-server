@@ -1,0 +1,55 @@
+import cors from "cors";
+import express, { type Express } from "express";
+import helmet from "helmet";
+import type { Db } from "mongodb";
+import { getEnv } from "./config/env.js";
+import { getDb } from "./db/mongo.js";
+import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import { createHealthRouter } from "./routes/health.js";
+import { createMeRouter } from "./routes/me.js";
+import { createUsersRouter } from "./routes/users.js";
+
+/**
+ * CORS allowlist. Requests without an Origin header (curl, health probes,
+ * server-to-server) are allowed without CORS headers; browser requests from
+ * unlisted origins get no Access-Control-Allow-Origin header.
+ */
+function buildCorsOptions(allowedOrigins: string[]): cors.CorsOptions {
+  const allowed = new Set(allowedOrigins);
+  return {
+    origin(origin, callback) {
+      if (!origin) {
+        callback(null, false);
+        return;
+      }
+      callback(null, allowed.has(origin));
+    },
+    methods: ["GET", "PATCH", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type", "Accept"],
+    credentials: false,
+    maxAge: 600,
+  };
+}
+
+/**
+ * Builds the Express application. `db` defaults to the shared connection
+ * (connected at startup in index.ts) and can be injected by tests.
+ */
+export function createApp(db: Db = getDb()): Express {
+  const env = getEnv();
+  const app = express();
+
+  app.disable("x-powered-by");
+  app.use(helmet());
+  app.use(cors(buildCorsOptions(env.corsOrigins)));
+  app.use(express.json({ limit: "32kb" }));
+
+  app.use("/health", createHealthRouter(db));
+  app.use("/api/me", createMeRouter(db));
+  app.use("/api/users", createUsersRouter(db));
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}
