@@ -361,6 +361,19 @@ export function createDonationRequestsRouter(db: Db): Router {
     res.json(result);
   });
 
+  // Browsing is separate from management. Active signed-in users can read
+  // pending details; other states retain the existing ownership/role checks.
+  router.get("/browse/:id", async (req, res) => {
+    const user = getAuthenticatedUser(req);
+    const document = await donationRequestsCollection(db).findOne({ _id: readRequestObjectId(req) });
+    if (!document) requestNotFound();
+    if (document.status !== "pending" && !canViewRequest(user, document)) {
+      throw forbidden("This request is no longer available.", "FORBIDDEN");
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ request: toPublicDonationRequest(document) });
+  });
+
   /**
    * GET /api/donation-requests/:id — owners, administrators, volunteers, the
    * assigned donor and donors matched by blood group for pending requests.

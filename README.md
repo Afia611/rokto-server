@@ -399,3 +399,6 @@ test/
 - `test/chat.test.ts` covers optional Gemini env parsing (`GEMINI_MODEL` default), the required education-only system instructions and WHO source links, strict input/history limits, output sanitization (control chars, truncation, leaked prompt/key rejection), provider timeout/quota/generic error mapping without leaking details, per-IP rate limiting with `Retry-After`, `503 AI_UNAVAILABLE` without credentials, and asserts no request/auth data reaches the provider and no transcripts are stored in the database.
 
 A live end-to-end smoke test against MongoDB Atlas and the running client still requires real credentials (see the root assignment checklist).
+
+### Public discovery and contact
+GET /api/public/donation-requests lists pending requests (recipient name, date/time, location and group). GET /api/public/donors requires bloodGroup, district and upazila and returns only active donors with explicit directory consent; email is not exposed. GET /api/donation-requests/browse/:id requires verified JWT and active account. POST /api/public/contact stores validated inquiries in contactMessages. GET /api/public/contact-inbox requires an active administrator. Public lists are paginated.
