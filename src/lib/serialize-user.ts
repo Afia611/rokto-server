@@ -23,6 +23,10 @@ export interface UserDocument {
   bloodGroup?: string | null;
   district?: string | null;
   upazila?: string | null;
+  /** Donor self-reported availability. Never implies medical eligibility. */
+  availableForDonation?: boolean | null;
+  /** Explicit opt-in for the available-donor directory filter. Separate from availability. */
+  directoryConsent?: boolean | null;
   role?: string | null;
   status?: string | null;
   emailVerified?: boolean | null;
@@ -39,6 +43,8 @@ export interface PublicUser {
   bloodGroup: BloodGroup | null;
   district: string | null;
   upazila: string | null;
+  availableForDonation: boolean;
+  directoryConsent: boolean;
   role: UserRole;
   status: AccountStatus;
   emailVerified: boolean;
@@ -79,6 +85,9 @@ export function toPublicUser(doc: UserDocument): PublicUser {
     bloodGroup: normalizeBloodGroup(doc.bloodGroup),
     district: readText(doc.district),
     upazila: readText(doc.upazila),
+    // Conservative defaults: only an explicit `true` opts in to either flag.
+    availableForDonation: doc.availableForDonation === true,
+    directoryConsent: doc.directoryConsent === true,
     role: normalizeRole(doc.role),
     status: normalizeStatus(doc.status),
     emailVerified: doc.emailVerified === true,

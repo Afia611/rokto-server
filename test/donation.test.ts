@@ -336,13 +336,14 @@ describe("donation request schemas", () => {
     }
   });
 
-  it("declares indexes for requester, status and createdAt", async () => {
+  it("declares indexes for requester, donor, status and createdAt", async () => {
     const db = new FakeDb();
     await ensureDonationRequestIndexes(db as unknown as Db);
     const keys = db.collection("donationRequests").indexes.map((index) => index.key);
     assert.deepEqual(keys, [
       { requesterId: 1, createdAt: -1 },
       { status: 1, createdAt: -1 },
+      { donorId: 1, createdAt: -1 },
       { createdAt: -1 },
     ]);
   });
@@ -500,18 +501,27 @@ describe("donation request listing and ownership", () => {
   it("lets donors read, edit and delete only their own requests", async () => {
     const owner = seedUser({ name: "Owner Donor", email: "owner@example.com" });
     const other = seedUser({ name: "Other Donor", email: "other@example.com" });
+    const stranger = seedUser({ name: "Stranger Donor", email: "stranger@example.com" });
     const ownerToken = await tokenFor(owner);
     const otherToken = await tokenFor(other);
+    const strangerToken = await tokenFor(stranger);
     const request = seedRequest(owner, { status: "inprogress", donorId: other.id, donorName: other.doc.name as string, donorEmail: other.doc.email as string });
 
     const ownView = await api(`/api/donation-requests/${request.id}`, { token: ownerToken });
     assert.equal(ownView.status, 200);
     assert.equal(requestOf(ownView).id, request.id);
 
-    const forbiddenView = await api(`/api/donation-requests/${request.id}`, { token: otherToken });
+    // The donor assigned to the request may view their commitment...
+    const assignedView = await api(`/api/donation-requests/${request.id}`, { token: otherToken });
+    assert.equal(assignedView.status, 200);
+    assert.equal(requestOf(assignedView).id, request.id);
+
+    // ...but an unrelated donor still cannot view it.
+    const forbiddenView = await api(`/api/donation-requests/${request.id}`, { token: strangerToken });
     assert.equal(forbiddenView.status, 403);
     assert.equal(errorOf(forbiddenView).code, "FORBIDDEN");
 
+    // The assigned donor never gets requester-only edit/delete/status rights.
     const forbiddenEdit = await api(`/api/donation-requests/${request.id}`, {
       method: "PATCH",
       token: otherToken,

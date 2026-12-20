@@ -57,6 +57,12 @@ export const updateMeSchema = z
       .optional(),
     district: localitySchema("District").optional(),
     upazila: localitySchema("Upazila").optional(),
+    availableForDonation: z
+      .boolean({ error: "Availability must be true or false." })
+      .optional(),
+    directoryConsent: z
+      .boolean({ error: "Directory consent must be true or false." })
+      .optional(),
   })
   .strict()
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
@@ -102,6 +108,16 @@ export const listUsersQuerySchema = z.object({
     emptyToUndefined,
     z
       .enum(ACCOUNT_STATUSES, { error: "Status filter must be active or blocked." })
+      .optional(),
+  ),
+  /**
+   * When `"true"`, narrows the directory to active donors who are both
+   * available and have explicitly consented to directory listing.
+   */
+  available: z.preprocess(
+    emptyToUndefined,
+    z
+      .literal("true", { error: "Available filter must be true." })
       .optional(),
   ),
 });

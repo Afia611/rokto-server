@@ -2,7 +2,7 @@
 
 Express + TypeScript API for **Rokto**, a blood donation platform. It verifies short-lived JWTs issued by the companion Next.js app (`blood-donation-client`, Better Auth with the JWT plugin) against Better Auth's public JWKS, and serves profile, user-management, blood donation request and dashboard statistics endpoints backed by the shared MongoDB database.
 
-Phase 1 delivered authentication verification, the current-user profile API and role-aware user management. Phase 2 adds the `donationRequests` data model, owner/admin/volunteer request workflows, the atomic donor acceptance transition and live dashboard statistics. A public request listing, donor search, homepage content and payments/funding remain intentionally out of scope.
+Phase 1 delivered authentication verification, the current-user profile API and role-aware user management. Phase 2 adds the `donationRequests` data model, owner/admin/volunteer request workflows, the atomic donor acceptance transition and live dashboard statistics. Lightweight donor enhancements add blood-group request matching, read-only donation commitments with downloadable `.ics` calendar files, donor availability with a separate directory-consent opt-in, and a privacy-minimal public share endpoint for pending requests. A full public request listing, donor search, homepage content and payments/funding remain intentionally out of scope.
 
 ## Features
 
@@ -12,21 +12,25 @@ Phase 1 delivered authentication verification, the current-user profile API and 
 - **Role guards** — `requireAuth`, `requireActive`, `requireRole(...roles)`; users created by Better Auth default to `donor` + `active` and cannot set `role`/`status` themselves.
 - **Endpoints**
   - `GET /health` — liveness + database ping (`200 ok` / `503 degraded`).
-  - `GET /api/me`, `PATCH /api/me` — read/update the signed-in user's profile; only validated profile fields (`name`, `avatarUrl`, `bloodGroup`, `district`, `upazila`) are accepted.
-  - `GET /api/users` — admin-only paginated directory with `page`, `limit`, `search`, `role`, `status` filters.
+  - `GET /api/me`, `PATCH /api/me` — read/update the signed-in user's profile; only validated profile fields (`name`, `avatarUrl`, `bloodGroup`, `district`, `upazila`, `availableForDonation`, `directoryConsent`) are accepted. Both flags default conservatively to `false` and are independent of each other.
+  - `GET /api/users` — admin-only paginated directory with `page`, `limit`, `search`, `role`, `status` filters, plus `available=true` to narrow to active donors who are both available and have explicitly consented to directory listing.
   - `PATCH /api/users/:id/role`, `PATCH /api/users/:id/status` — admin-only role/status changes with safeguards:
     - no self role changes (`403 SELF_ROLE_CHANGE`) or self-blocking (`403 SELF_BLOCK_NOT_ALLOWED`),
     - the last active administrator cannot be demoted or blocked (`409 LAST_ACTIVE_ADMIN`),
     - blocking deletes the target's Better Auth sessions immediately.
   - `POST /api/donation-requests`, `GET /api/donation-requests/mine` — active donors create requests (requester identity, `pending` status, donor fields and timestamps are server-assigned) and list their own requests newest first.
+  - `GET /api/donation-requests/matching` — active donors get up to three pending requests matching their registered blood group (excluding their own), prioritized by same upazila, then same district, then newest. Matching is based only on the recorded blood group and makes no medical compatibility claim.
+  - `GET /api/donation-requests/mine/commitments` — active donors list the requests they accepted (`donorId` = caller) with optional `status` filter and pagination, using a read-only projection with no requester contact fields or request messages.
+  - `GET /api/donation-requests/mine/commitments/:id/calendar` — the assigned donor downloads an `.ics` appointment (Asia/Dhaka timezone, hospital location only, no patient/requester/donor details). Accepting a request never grants edit/delete/status permissions.
   - `GET /api/donation-requests/all` — admin/volunteer review queue across every request, with server-side pagination and status filtering.
-  - `GET /api/donation-requests/:id`, `PATCH /api/donation-requests/:id`, `DELETE /api/donation-requests/:id` — owners, administrators and (read-only) volunteers can view; only the owner or an administrator can edit or delete. Volunteers receive `403 FORBIDDEN` for edit/delete.
+  - `GET /api/donation-requests/:id`, `PATCH /api/donation-requests/:id`, `DELETE /api/donation-requests/:id` — owners, administrators, volunteers, the assigned donor and same-blood-group donors (for pending requests) can view; only the owner or an administrator can edit or delete. Volunteers receive `403 FORBIDDEN` for edit/delete.
+  - `GET /api/public/donation-requests/:id` — unauthenticated, shareable view of a **pending** request returning only `id`, `bloodGroup`, `recipientDistrict`, `recipientUpazila` and `donationDate`; non-pending, missing or malformed ids return `404 REQUEST_NOT_FOUND`.
   - `PATCH /api/donation-requests/:id/status` — in-progress requests can be marked `done` or `canceled` by the owner, a volunteer or an administrator; every other transition is rejected with `409 INVALID_STATUS_TRANSITION`.
   - `POST /api/donation-requests/:id/accept` — active donors accept a `pending` request. A single conditional `findOneAndUpdate` records the authenticated donor's id, name and email atomically; duplicate acceptance, self-acceptance and non-pending requests are rejected.
   - `GET /api/dashboard/stats` — admin/volunteer live counts: total donors (users with role `donor`), total blood donation requests and total funding (intentionally `0 BDT` because no payments/funding exist in this phase).
   - `POST /api/chat` — public, unauthenticated **Rokto Guide** blood donation education chatbot backed by Google Gemini (`@google/genai`) with a curated WHO knowledge base, English + Bangla support, and built-in privacy/cost safeguards (see below). Returns `503 AI_UNAVAILABLE` when `GEMINI_API_KEY` is not configured so the client falls back to its static FAQ.
 - **Validated Bangladesh geography** — `@bangladeshi/bangladesh-address` supplies all 64 districts and 496 upazilas; donation requests validate district/upazila pairs server-side, while `PATCH /api/me` keeps Phase 1 free-text locality behaviour.
-- **Donation request indexes** — `requesterId + createdAt`, `status + createdAt` and `createdAt` created safely on startup.
+- **Donation request indexes** — `requesterId + createdAt`, `status + createdAt`, `donorId + createdAt` and `createdAt` created safely on startup.
 - **Safe `promote-admin` CLI** that only promotes an existing registered account, never creates users or handles passwords.
 - **Hardening** — Helmet security headers, explicit CORS allowlist (no wildcard, no credentials), 32 kB JSON body limit, strict Zod schemas, JSON 404/error envelope, generic 500s without leaking internals, graceful shutdown on `SIGTERM`/`SIGINT`.
 
@@ -158,8 +162,10 @@ Requires auth + active account. Body: any non-empty subset of:
 | `bloodGroup` | One of `A+`, `A-`, `B+`, `B-`, `AB+`, `AB-`, `O+`, `O-`. |
 | `district` | String, trimmed, 2–64 characters. |
 | `upazila` | String, trimmed, 2–64 characters. |
+| `availableForDonation` | Boolean. Donor self-reported availability; never implies medical eligibility. Defaults to `false`. |
+| `directoryConsent` | Boolean. Explicit opt-in for the available-donor directory filter, independent of `availableForDonation`. Defaults to `false`. |
 
-Unknown keys (including `role`, `status`, `email`, `password`) are rejected with `400 VALIDATION_ERROR` (`field: "body"`). Returns `200 { "user": User }` with the updated document.
+Unknown keys (including `role`, `status`, `email`, `password`) are rejected with `400 VALIDATION_ERROR` (`field: "body"`). Non-boolean values for the two flags are rejected. Returns `200 { "user": User }` with the updated document.
 
 ### `GET /api/users`
 
@@ -174,6 +180,7 @@ Query parameters (validated with Zod):
 | `search` | — | Up to 100 characters; case-insensitive escaped-regex match on `name` or `email`. |
 | `role` | — | `donor`, `volunteer` or `admin`. |
 | `status` | — | `active` (includes accounts with a missing/unknown status) or `blocked`. |
+| `available` | — | Only `"true"` is accepted. Narrows to active (non-blocked) `donor` accounts with `availableForDonation: true` **and** `directoryConsent: true`; combines with the other filters. |
 
 Results are sorted newest first (`createdAt` desc, `_id` desc).
 
@@ -234,21 +241,33 @@ Requester identity is copied from the authenticated user, `status` is always ini
 
 Any active authenticated account; returns only requests where `requesterId` is the caller. Query: `page` (default `1`), `limit` (default `10`, max `50`), optional `status`. Sorted newest first (`createdAt` desc, `_id` desc); pages past the end are clamped to the last page. Returns `{ "requests": DonationRequest[], "pagination": { "page", "limit", "total", "totalPages" } }`.
 
+#### `GET /api/donation-requests/matching`
+
+Active `donor` only (`403 FORBIDDEN` for other roles). Returns up to three `pending` requests where `bloodGroup` equals the caller's registered blood group and `requesterId` is not the caller. Ordering: same district **and** upazila first, then same district, then remaining matches, newest first within each tier. Donors without a registered blood group get `{ "requests": [] }`. The response uses the normal `DonationRequest` serializer; it makes no medical compatibility or eligibility claim.
+
+#### `GET /api/donation-requests/mine/commitments`
+
+Active `donor` only. Lists requests whose stored `donorId` is the caller, newest first. Query: `page` (default `1`), `limit` (default `10`, max `50`), optional `status`. Returns `{ "commitments": DonationCommitment[], "pagination": { "page", "limit", "total", "totalPages" } }`. `DonationCommitment` is a strict allowlist: `id`, `bloodGroup`, `recipientName`, `recipientDistrict`, `recipientUpazila`, `hospitalName`, `fullAddress`, `donationDate`, `donationTime`, `status`, `createdAt`, `updatedAt` — never `requesterId`/`requesterName`/`requesterEmail`, `requestMessage` or donor contact fields.
+
+#### `GET /api/donation-requests/mine/commitments/:id/calendar`
+
+Active `donor` only, and only when `donorId` is the caller (`403 FORBIDDEN` otherwise). Returns `200` with `Content-Type: text/calendar; charset=utf-8`, `Content-Disposition: attachment; filename="rokto-donation-<id>.ics"` and `Cache-Control: no-store`. The ICS file uses `Asia/Dhaka` (`TZID=Asia/Dhaka` plus a `VTIMEZONE`), preserves the stored local date/time as `DTSTART` with a one-hour `DTEND`, includes hospital name/address as `LOCATION`, and contains no recipient/requester/donor names, emails or request messages. Missing/malformed ids return `404 REQUEST_NOT_FOUND`.
+
 #### `GET /api/donation-requests/all`
 
 `admin` or `volunteer` only (`403 FORBIDDEN` for donors). Same query parameters, ordering and response shape as `/mine`, across every request.
 
 #### `GET /api/donation-requests/:id`
 
-Owners (donors whose `requesterId` matches), administrators and volunteers can view. Other donors get `403 FORBIDDEN`. Missing or malformed ids return `404 REQUEST_NOT_FOUND`. Returns `{ "request": DonationRequest }`. Donor identity fields are serialized only while `status === "inprogress"` and are `null` otherwise.
+Owners (donors whose `requesterId` matches), administrators, volunteers, the assigned donor (`donorId` matches) and donors whose registered blood group matches a `pending` request can view. Other donors get `403 FORBIDDEN`. Missing or malformed ids return `404 REQUEST_NOT_FOUND`. Returns `{ "request": DonationRequest }`. Donor identity fields are serialized only while `status === "inprogress"` and are `null` otherwise.
 
 #### `PATCH /api/donation-requests/:id`
 
-Owner or administrator only; volunteers and other donors get `403 FORBIDDEN`. Body is a strict subset of the create fields above with at least one field; requester identity, status, donor fields and timestamps are rejected. District/upazila pairs are validated against the merged values. Returns `{ "request": DonationRequest }`.
+Owner or administrator only; volunteers, the assigned donor and other donors get `403 FORBIDDEN`. Body is a strict subset of the create fields above with at least one field; requester identity, status, donor fields and timestamps are rejected. District/upazila pairs are validated against the merged values. Returns `{ "request": DonationRequest }`.
 
 #### `DELETE /api/donation-requests/:id`
 
-Owner or administrator only; volunteers and other donors get `403 FORBIDDEN`. Returns `200 { "deleted": true, "id": "<id>" }`; missing ids return `404 REQUEST_NOT_FOUND`.
+Owner or administrator only; volunteers, the assigned donor and other donors get `403 FORBIDDEN`. Returns `200 { "deleted": true, "id": "<id>" }`; missing ids return `404 REQUEST_NOT_FOUND`.
 
 #### `PATCH /api/donation-requests/:id/status`
 
@@ -264,6 +283,10 @@ Active `donor` only; the body is ignored. Records `donorId`, `donorName` and `do
 | `403 SELF_ACCEPT_FORBIDDEN` | The requester tries to accept their own request. |
 | `404 REQUEST_NOT_FOUND` | Missing or malformed id. |
 | `409 REQUEST_NOT_PENDING` | Already accepted, done or canceled. |
+
+#### `GET /api/public/donation-requests/:id`
+
+Public (no authentication). Returns `{ "request": { "id", "bloodGroup", "recipientDistrict", "recipientUpazila", "donationDate" } }` for **pending** requests only, with `Cache-Control: no-store`. This is the privacy-minimal projection used by the client's share link: it never includes recipient/requester names or emails, hospital address, messages, time or donor fields. Non-pending, missing or malformed ids all return `404 REQUEST_NOT_FOUND` so non-pending requests cannot be enumerated.
 
 ### `POST /api/chat` (Rokto Guide)
 
@@ -322,7 +345,8 @@ src/
   routes/health.ts        GET /health
   routes/me.ts            GET/PATCH /api/me
   routes/users.ts         GET /api/users, PATCH /api/users/:id/role, PATCH /api/users/:id/status
-  routes/donation-requests.ts  Donation request create/list/view/edit/delete/status/accept endpoints
+  routes/donation-requests.ts  Donation request create/list/view/edit/delete/status/accept, matching, commitments and calendar endpoints
+  routes/public.ts        GET /api/public/donation-requests/:id (unauthenticated share projection)
   routes/dashboard.ts     GET /api/dashboard/stats
   routes/chat.ts          POST /api/chat (public Rokto Guide chat route)
   lib/chat.ts             Rokto Guide prompt, WHO knowledge base, limits, rate limiter, Gemini provider, output sanitizer
@@ -330,6 +354,7 @@ src/
   lib/donation.ts         Donation request document, statuses, serializer and indexes
   lib/donation-schemas.ts Strict Zod create/update/status/list schemas + date/time checks
   lib/geography.ts        Verified Bangladesh district/upazila lookup from @bangladeshi/bangladesh-address
+  lib/ics.ts              RFC 5545 .ics generation for accepted commitments (Asia/Dhaka, escaped + folded)
   lib/http-error.ts       HttpError + helpers
   lib/schemas.ts          Zod request schemas and issue formatter
   lib/serialize-user.ts   Public user shape (never exposes password or internal fields)

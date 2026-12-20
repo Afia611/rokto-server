@@ -52,6 +52,8 @@ export function createMeRouter(db: Db): Router {
         | "bloodGroup"
         | "district"
         | "upazila"
+        | "availableForDonation"
+        | "directoryConsent"
         | "updatedAt"
       >
     > = { updatedAt: new Date() };
@@ -64,6 +66,12 @@ export function createMeRouter(db: Db): Router {
     if (input.bloodGroup !== undefined) setFields.bloodGroup = input.bloodGroup;
     if (input.district !== undefined) setFields.district = input.district;
     if (input.upazila !== undefined) setFields.upazila = input.upazila;
+    if (input.availableForDonation !== undefined) {
+      setFields.availableForDonation = input.availableForDonation;
+    }
+    if (input.directoryConsent !== undefined) {
+      setFields.directoryConsent = input.directoryConsent;
+    }
 
     const updated = await usersCollection(db).findOneAndUpdate(
       { _id: existing._id },

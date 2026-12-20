@@ -416,9 +416,11 @@ describe("authentication middleware", () => {
     assert.equal(view.role, "volunteer");
     assert.equal(view.status, "active");
     assert.deepEqual(Object.keys(view).sort(), [
+      "availableForDonation",
       "avatarUrl",
       "bloodGroup",
       "createdAt",
+      "directoryConsent",
       "district",
       "email",
       "emailVerified",

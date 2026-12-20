@@ -83,6 +83,40 @@ export interface PublicDonationRequest {
   updatedAt: string | null;
 }
 
+/**
+ * Minimal public projection for shareable pending requests. Deliberately
+ * contains only the blood group, district/upazila and donation date (plus the
+ * id used in the URL): never recipient names, requester identity or contact
+ * details, hospital address, messages or donor information.
+ */
+export interface PublicDonationShare {
+  id: string;
+  bloodGroup: BloodGroup;
+  recipientDistrict: string;
+  recipientUpazila: string;
+  donationDate: string;
+}
+
+/**
+ * Read-only projection for a donor's accepted commitments. Shows recipient,
+ * hospital/location, schedule and status, but never requester contact
+ * details, request messages or donor contact fields.
+ */
+export interface DonationCommitment {
+  id: string;
+  bloodGroup: BloodGroup;
+  recipientName: string;
+  recipientDistrict: string;
+  recipientUpazila: string;
+  hospitalName: string;
+  fullAddress: string;
+  donationDate: string;
+  donationTime: string;
+  status: DonationRequestStatus;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
 export function donationRequestsCollection(
   db: Db,
 ): Collection<DonationRequestDocument> {
@@ -141,6 +175,39 @@ export function toPublicDonationRequest(
   };
 }
 
+/** Explicit allowlist serializer for public pending-request sharing. */
+export function toPublicDonationShare(
+  doc: DonationRequestDocument,
+): PublicDonationShare {
+  return {
+    id: String(doc._id),
+    bloodGroup: doc.bloodGroup,
+    recipientDistrict: readText(doc.recipientDistrict),
+    recipientUpazila: readText(doc.recipientUpazila),
+    donationDate: readText(doc.donationDate),
+  };
+}
+
+/** Explicit allowlist serializer for the signed-in donor's commitments. */
+export function toDonationCommitment(
+  doc: DonationRequestDocument,
+): DonationCommitment {
+  return {
+    id: String(doc._id),
+    bloodGroup: doc.bloodGroup,
+    recipientName: readText(doc.recipientName),
+    recipientDistrict: readText(doc.recipientDistrict),
+    recipientUpazila: readText(doc.recipientUpazila),
+    hospitalName: readText(doc.hospitalName),
+    fullAddress: readText(doc.fullAddress),
+    donationDate: readText(doc.donationDate),
+    donationTime: readText(doc.donationTime),
+    status: normalizeDonationRequestStatus(doc.status),
+    createdAt: readIsoDate(doc.createdAt),
+    updatedAt: readIsoDate(doc.updatedAt),
+  };
+}
+
 /**
  * Creates the query indexes used by the request lists. Safe to call on every
  * startup; MongoDB treats identical index definitions as a no-op.
@@ -154,6 +221,10 @@ export async function ensureDonationRequestIndexes(db: Db): Promise<void> {
     {
       key: { status: 1, createdAt: -1 },
       name: "status_createdAt",
+    },
+    {
+      key: { donorId: 1, createdAt: -1 },
+      name: "donorId_createdAt",
     },
     {
       key: { createdAt: -1 },

@@ -14,7 +14,7 @@
     "start": "node dist/index.js",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
-    "test": "tsx --test test/core.test.ts test/api.test.ts test/donation.test.ts test/chat.test.ts",
+    "test": "tsx --test test/core.test.ts test/api.test.ts test/donation.test.ts test/chat.test.ts test/enhancements.test.ts",
     "promote-admin": "tsx src/scripts/promote-admin.ts"
   },
   "dependencies": {

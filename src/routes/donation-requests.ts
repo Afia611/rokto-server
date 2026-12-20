@@ -4,17 +4,22 @@ import type { PublicUser } from "../lib/serialize-user.js";
 import {
   donationRequestsCollection,
   normalizeDonationRequestStatus,
+  toDonationCommitment,
   toPublicDonationRequest,
+  type DonationCommitment,
   type DonationRequestDocument,
   type DonationRequestStatus,
 } from "../lib/donation.js";
 import {
   createDonationRequestSchema,
+  isCalendarDate,
+  isValidLocalTime,
   listDonationRequestsQuerySchema,
   updateDonationRequestSchema,
   updateDonationRequestStatusSchema,
 } from "../lib/donation-schemas.js";
 import { isValidUpazilaForDistrict } from "../lib/geography.js";
+import { buildDonationCommitmentIcs } from "../lib/ics.js";
 import {
   conflict,
   forbidden,
@@ -51,9 +56,27 @@ function requestNotFound(): never {
   );
 }
 
+/**
+ * Read access for donation requests:
+ * - administrators and volunteers can view every request;
+ * - a donor can view their own requests;
+ * - the donor assigned to a request (their accepted commitment) can view it;
+ * - a donor whose registered blood group matches a pending request can view
+ *   its details to decide whether to accept it.
+ *
+ * Edit, delete and status permissions are intentionally NOT extended to
+ * matched or assigned donors — those stay requester/admin/volunteer only.
+ */
 function canViewRequest(user: PublicUser, doc: DonationRequestDocument): boolean {
   if (user.role === "admin" || user.role === "volunteer") return true;
-  return user.role === "donor" && doc.requesterId === user.id;
+  if (user.role !== "donor") return false;
+  if (doc.requesterId === user.id) return true;
+  if (doc.donorId === user.id) return true;
+  return (
+    normalizeDonationRequestStatus(doc.status) === "pending" &&
+    user.bloodGroup !== null &&
+    doc.bloodGroup === user.bloodGroup
+  );
 }
 
 function canEditOrDeleteRequest(
@@ -112,6 +135,46 @@ async function listRequests(
   };
 }
 
+/**
+ * Lists the signed-in donor's accepted commitments (requests whose stored
+ * `donorId` matches them), projected through the safe commitment allowlist.
+ */
+async function listCommitments(
+  db: Db,
+  donorId: string,
+  query: { page: number; limit: number; status?: DonationRequestStatus },
+) {
+  const ownerFilter: Filter<DonationRequestDocument> = { donorId };
+  const filter: Filter<DonationRequestDocument> = query.status
+    ? { $and: [ownerFilter, { status: query.status }] }
+    : ownerFilter;
+
+  const collection = donationRequestsCollection(db);
+  const total = await collection.countDocuments(filter);
+  const totalPages = Math.max(1, Math.ceil(total / query.limit));
+  const page = Math.min(query.page, totalPages);
+
+  const documents = await collection
+    .find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .skip((page - 1) * query.limit)
+    .limit(query.limit)
+    .toArray();
+
+  return {
+    commitments: documents.map(toDonationCommitment),
+    pagination: {
+      page,
+      limit: query.limit,
+      total,
+      totalPages,
+    },
+  };
+}
+
+/** Maximum number of matching pending requests returned on the donor dashboard. */
+const MATCHING_REQUESTS_LIMIT = 3;
+
 export function createDonationRequestsRouter(db: Db): Router {
   const router = Router();
   const requireAuth = createRequireAuth(db);
@@ -164,6 +227,131 @@ export function createDonationRequestsRouter(db: Db): Router {
   });
 
   /**
+   * GET /api/donation-requests/matching — up to three pending requests that
+   * match the donor's registered blood group and are not their own. Requests
+   * in the donor's district/upazila are prioritized, then newest first.
+   * Matching is based only on the recorded blood group; it makes no medical
+   * compatibility or eligibility claim.
+   */
+  router.get("/matching", requireRole("donor"), async (req, res) => {
+    const donor = getAuthenticatedUser(req);
+    if (!donor.bloodGroup) {
+      res.json({ requests: [] });
+      return;
+    }
+
+    const collection = donationRequestsCollection(db);
+    const base: Filter<DonationRequestDocument> = {
+      status: "pending",
+      bloodGroup: donor.bloodGroup,
+      requesterId: { $ne: donor.id },
+    };
+
+    // Progressively broader location tiers. Each tier is capped at the number
+    // of slots left, then merged with deduplication to keep ordering stable.
+    const tiers: Filter<DonationRequestDocument>[] = [];
+    if (donor.district && donor.upazila) {
+      tiers.push({
+        $and: [
+          base,
+          {
+            recipientDistrict: donor.district,
+            recipientUpazila: donor.upazila,
+          },
+        ],
+      });
+    }
+    if (donor.district) {
+      tiers.push({
+        $and: [base, { recipientDistrict: donor.district }],
+      });
+    }
+    tiers.push(base);
+
+    const seen = new Set<string>();
+    const matched: DonationRequestDocument[] = [];
+    for (const tier of tiers) {
+      if (matched.length >= MATCHING_REQUESTS_LIMIT) break;
+      // Fetch a full page per tier and deduplicate in memory: broader tiers
+      // overlap narrower ones, so a naive `limit(remaining)` query could return
+      // only already-seen documents and miss a valid match.
+      const documents = await collection
+        .find(tier)
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(MATCHING_REQUESTS_LIMIT)
+        .toArray();
+      for (const document of documents) {
+        const id = String(document._id);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        matched.push(document);
+        if (matched.length >= MATCHING_REQUESTS_LIMIT) break;
+      }
+    }
+
+    res.json({ requests: matched.map(toPublicDonationRequest) });
+  });
+
+  /**
+   * GET /api/donation-requests/mine/commitments — active donors list the
+   * requests they accepted (stored `donorId` = signed-in donor), newest first,
+   * with optional status filter and pagination. Read-only projection.
+   */
+  router.get(
+    "/mine/commitments",
+    requireRole("donor"),
+    async (req, res) => {
+      const donor = getAuthenticatedUser(req);
+      const query = parseListQuery(req);
+      const result = await listCommitments(db, donor.id, query);
+      res.json(result);
+    },
+  );
+
+  /**
+   * GET /api/donation-requests/mine/commitments/:id/calendar — downloadable
+   * .ics for one of the signed-in donor's own accepted commitments.
+   */
+  router.get(
+    "/mine/commitments/:id/calendar",
+    requireRole("donor"),
+    async (req, res) => {
+      const donor = getAuthenticatedUser(req);
+      const requestId = readRequestObjectId(req);
+      const document = await donationRequestsCollection(db).findOne({
+        _id: requestId,
+      });
+      if (!document) requestNotFound();
+      if (document.donorId !== donor.id) {
+        throw forbidden(
+          "You can only download calendar files for your own donation commitments.",
+          "FORBIDDEN",
+        );
+      }
+
+      const commitment: DonationCommitment = toDonationCommitment(document);
+      if (
+        !isCalendarDate(commitment.donationDate) ||
+        !isValidLocalTime(commitment.donationTime)
+      ) {
+        throw conflict(
+          "This commitment does not have a valid donation schedule.",
+          "INVALID_COMMITMENT_SCHEDULE",
+        );
+      }
+
+      const calendar = buildDonationCommitmentIcs(commitment);
+      res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="rokto-donation-${requestId.toHexString()}.ics"`,
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).send(calendar);
+    },
+  );
+
+  /**
    * GET /api/donation-requests/all — administrators and volunteers review
    * every request with optional status filtering and pagination.
    */
@@ -174,7 +362,8 @@ export function createDonationRequestsRouter(db: Db): Router {
   });
 
   /**
-   * GET /api/donation-requests/:id — owners, administrators and volunteers.
+   * GET /api/donation-requests/:id — owners, administrators, volunteers, the
+   * assigned donor and donors matched by blood group for pending requests.
    */
   router.get("/:id", async (req, res) => {
     const user = getAuthenticatedUser(req);
@@ -184,7 +373,7 @@ export function createDonationRequestsRouter(db: Db): Router {
     if (!document) requestNotFound();
     if (!canViewRequest(user, document)) {
       throw forbidden(
-        "You can only view your own donation requests.",
+        "You can only view your own requests, requests you accepted, or pending requests matching your blood group.",
         "FORBIDDEN",
       );
     }

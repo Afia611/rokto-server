@@ -10,6 +10,7 @@ import { createDashboardRouter } from "./routes/dashboard.js";
 import { createDonationRequestsRouter } from "./routes/donation-requests.js";
 import { createHealthRouter } from "./routes/health.js";
 import { createMeRouter } from "./routes/me.js";
+import { createPublicRouter } from "./routes/public.js";
 import { createUsersRouter } from "./routes/users.js";
 
 export interface AppOptions {
@@ -57,6 +58,7 @@ export function createApp(
 
   app.use("/health", createHealthRouter(db));
   app.use("/api/me", createMeRouter(db));
+  app.use("/api/public", createPublicRouter(db));
   app.use("/api/users", createUsersRouter(db));
   app.use("/api/donation-requests", createDonationRequestsRouter(db));
   app.use("/api/dashboard", createDashboardRouter(db));

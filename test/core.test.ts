@@ -149,6 +149,8 @@ describe("user serialization", () => {
       bloodGroup: "O+",
       district: "Dhaka",
       upazila: "Dhanmondi",
+      availableForDonation: true,
+      directoryConsent: true,
       role: "admin",
       status: "active",
       emailVerified: true,
@@ -167,6 +169,8 @@ describe("user serialization", () => {
       bloodGroup: "O+",
       district: "Dhaka",
       upazila: "Dhanmondi",
+      availableForDonation: true,
+      directoryConsent: true,
       role: "admin",
       status: "active",
       emailVerified: true,
@@ -174,6 +178,19 @@ describe("user serialization", () => {
       updatedAt: "2026-01-15T10:30:00.000Z",
     });
     assert.equal("password" in user, false);
+    // Missing or non-boolean availability/consent values default to false.
+    assert.equal(toPublicUser({ _id: "x" }).availableForDonation, false);
+    assert.equal(toPublicUser({ _id: "x" }).directoryConsent, false);
+    assert.equal(
+      toPublicUser({ _id: "x", availableForDonation: "yes" as never, directoryConsent: 1 as never })
+        .availableForDonation,
+      false,
+    );
+    assert.equal(
+      toPublicUser({ _id: "x", availableForDonation: "yes" as never, directoryConsent: 1 as never })
+        .directoryConsent,
+      false,
+    );
   });
 
   it("defaults unknown roles to donor and unknown statuses to active", () => {

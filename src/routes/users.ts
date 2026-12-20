@@ -48,9 +48,17 @@ export function createUsersRouter(db: Db): Router {
     if (!parsed.success) {
       throw validationError(formatZodIssues(parsed.error));
     }
-    const { page, limit, search, role, status } = parsed.data;
+    const { page, limit, search, role, status, available } = parsed.data;
 
     const filters: Filter<UserDocument>[] = [];
+    if (available === "true") {
+      // Available-donor directory filter: must be an active donor who is both
+      // currently available and has explicitly consented to be listed.
+      filters.push({ role: "donor" });
+      filters.push({ status: { $ne: "blocked" } });
+      filters.push({ availableForDonation: true });
+      filters.push({ directoryConsent: true });
+    }
     if (role) {
       filters.push({ role });
     }
