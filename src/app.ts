@@ -5,6 +5,8 @@ import type { Db } from "mongodb";
 import { getEnv } from "./config/env.js";
 import { getDb } from "./db/mongo.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import { createDashboardRouter } from "./routes/dashboard.js";
+import { createDonationRequestsRouter } from "./routes/donation-requests.js";
 import { createHealthRouter } from "./routes/health.js";
 import { createMeRouter } from "./routes/me.js";
 import { createUsersRouter } from "./routes/users.js";
@@ -24,7 +26,7 @@ function buildCorsOptions(allowedOrigins: string[]): cors.CorsOptions {
       }
       callback(null, allowed.has(origin));
     },
-    methods: ["GET", "PATCH", "OPTIONS"],
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Authorization", "Content-Type", "Accept"],
     credentials: false,
     maxAge: 600,
@@ -47,6 +49,8 @@ export function createApp(db: Db = getDb()): Express {
   app.use("/health", createHealthRouter(db));
   app.use("/api/me", createMeRouter(db));
   app.use("/api/users", createUsersRouter(db));
+  app.use("/api/donation-requests", createDonationRequestsRouter(db));
+  app.use("/api/dashboard", createDashboardRouter(db));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
