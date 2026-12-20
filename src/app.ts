@@ -5,11 +5,17 @@ import type { Db } from "mongodb";
 import { getEnv } from "./config/env.js";
 import { getDb } from "./db/mongo.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import { createChatRouter, type ChatRouterOptions } from "./routes/chat.js";
 import { createDashboardRouter } from "./routes/dashboard.js";
 import { createDonationRequestsRouter } from "./routes/donation-requests.js";
 import { createHealthRouter } from "./routes/health.js";
 import { createMeRouter } from "./routes/me.js";
 import { createUsersRouter } from "./routes/users.js";
+
+export interface AppOptions {
+  /** Optional overrides for the public Rokto Guide chat route (tests). */
+  chat?: ChatRouterOptions;
+}
 
 /**
  * CORS allowlist. Requests without an Origin header (curl, health probes,
@@ -37,7 +43,10 @@ function buildCorsOptions(allowedOrigins: string[]): cors.CorsOptions {
  * Builds the Express application. `db` defaults to the shared connection
  * (connected at startup in index.ts) and can be injected by tests.
  */
-export function createApp(db: Db = getDb()): Express {
+export function createApp(
+  db: Db = getDb(),
+  options: AppOptions = {},
+): Express {
   const env = getEnv();
   const app = express();
 
@@ -51,6 +60,14 @@ export function createApp(db: Db = getDb()): Express {
   app.use("/api/users", createUsersRouter(db));
   app.use("/api/donation-requests", createDonationRequestsRouter(db));
   app.use("/api/dashboard", createDashboardRouter(db));
+  app.use(
+    "/api/chat",
+    createChatRouter({
+      apiKey: env.geminiApiKey,
+      model: env.geminiModel,
+      ...options.chat,
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);

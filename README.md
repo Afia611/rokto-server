@@ -24,6 +24,7 @@ Phase 1 delivered authentication verification, the current-user profile API and 
   - `PATCH /api/donation-requests/:id/status` — in-progress requests can be marked `done` or `canceled` by the owner, a volunteer or an administrator; every other transition is rejected with `409 INVALID_STATUS_TRANSITION`.
   - `POST /api/donation-requests/:id/accept` — active donors accept a `pending` request. A single conditional `findOneAndUpdate` records the authenticated donor's id, name and email atomically; duplicate acceptance, self-acceptance and non-pending requests are rejected.
   - `GET /api/dashboard/stats` — admin/volunteer live counts: total donors (users with role `donor`), total blood donation requests and total funding (intentionally `0 BDT` because no payments/funding exist in this phase).
+  - `POST /api/chat` — public, unauthenticated **Rokto Guide** blood donation education chatbot backed by Google Gemini (`@google/genai`) with a curated WHO knowledge base, English + Bangla support, and built-in privacy/cost safeguards (see below). Returns `503 AI_UNAVAILABLE` when `GEMINI_API_KEY` is not configured so the client falls back to its static FAQ.
 - **Validated Bangladesh geography** — `@bangladeshi/bangladesh-address` supplies all 64 districts and 496 upazilas; donation requests validate district/upazila pairs server-side, while `PATCH /api/me` keeps Phase 1 free-text locality behaviour.
 - **Donation request indexes** — `requesterId + createdAt`, `status + createdAt` and `createdAt` created safely on startup.
 - **Safe `promote-admin` CLI** that only promotes an existing registered account, never creates users or handles passwords.
@@ -33,7 +34,7 @@ Phase 1 delivered authentication verification, the current-user profile API and 
 
 - Node.js >= 20.19 (ESM, `"type": "module"`)
 - Express 5, TypeScript 5.9 (strict, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`)
-- MongoDB Node driver 7 (native driver, no ODM), Zod 4, `jose` 6, `cors`, `helmet`, `dotenv`
+- MongoDB Node driver 7 (native driver, no ODM), Zod 4, `jose` 6, `cors`, `helmet`, `dotenv`, `@google/genai` (Rokto Guide only)
 - ESLint 10 + typescript-eslint, `tsx`, Node's built-in test runner
 
 ## Environment variables
@@ -48,8 +49,10 @@ Copy `.env.example` to `.env` and replace placeholders. Real secrets are never c
 | `MONGODB_DB_NAME` | Yes | — | Database name. **Must be identical** to the client's `MONGODB_DB_NAME` (e.g. `blood_donation`) so both apps share the `user`/`session` collections. |
 | `BETTER_AUTH_URL` | Yes | — | Origin of the client app **without** a trailing slash (local `http://localhost:3000`, production `https://<your-app>.vercel.app`). Used as the expected JWT `iss` and `aud`, and as the base of the JWKS URL (`${BETTER_AUTH_URL}/api/auth/jwks`). Must match the client's `BETTER_AUTH_URL` exactly. |
 | `CORS_ORIGINS` | Yes | — | Comma-separated browser origins allowed to call the API, e.g. `http://localhost:3000,https://<your-app>.vercel.app`. Entries are normalized to origins; `*` and non-http(s) values are rejected. |
+| `GEMINI_API_KEY` | No | — | Server-only Google Gemini API key for Rokto Guide. Optional: when missing/blank, `POST /api/chat` responds `503 AI_UNAVAILABLE`, the client switches to its static WHO-based FAQ, and every other endpoint keeps working. Never commit or expose this key. |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Gemini model used by Rokto Guide. Override to change model without code changes. |
 
-`BETTER_AUTH_SECRET`, `MONGODB_URI` credentials and Better Auth's private JWT key stay only in the client; the server needs only the public JWKS. No variable here is exposed to the browser.
+`BETTER_AUTH_SECRET`, `MONGODB_URI` credentials, `GEMINI_API_KEY` and Better Auth's private JWT key stay only in the server/client processes; the server needs only the public JWKS. No secret variable is exposed to the browser.
 
 ## Commands
 
@@ -262,6 +265,16 @@ Active `donor` only; the body is ignored. Records `donorId`, `donorName` and `do
 | `404 REQUEST_NOT_FOUND` | Missing or malformed id. |
 | `409 REQUEST_NOT_PENDING` | Already accepted, done or canceled. |
 
+### `POST /api/chat` (Rokto Guide)
+
+Public (no authentication), JSON body: `{ "messages": [{ "role": "user" | "assistant", "content": string }] }`.
+
+- **System instructions** — Rokto Guide is a blood donation education assistant only: it answers general questions about eligibility, preparation, procedures and aftercare; never diagnoses, prescribes, decides personal eligibility or recommends individual treatment; explains that local criteria vary and final screening must be by qualified medical personnel; directs urgent symptoms to urgent care; and politely redirects unrelated questions.
+- **Knowledge base** — curated WHO-based guidance with links to [Who can give blood?](https://www.who.int/campaigns/world-blood-donor-day/who-can-give-blood) and [Blood products: Blood donation Q&A](https://www.who.int/news-room/questions-and-answers/item/blood-products-why-should-i-donate-blood).
+- **Success (`200`)** — `{ "mode": "ai", "reply": string, "suggestedQuestions": { "en": string[], "bn": string[] }, "sources": [{ "title", "url" }] }`.
+- **Privacy & cost safeguards** — the API key stays server-side; only the validated conversation messages are sent to Gemini (no account data, JWT claims, headers or database rows are read or forwarded); nothing is stored in MongoDB (no transcripts); strict input limits (≤ 1000 chars/message, ≤ 10 messages, ≤ 4000 total chars, user message last, strict schema rejecting extra fields such as `userId`); output is capped at 6000 chars and scrubbed of control characters; replies echoing the system prompt or the API key are discarded; 15 s request timeout with provider abort; in-memory per-IP rate limit of 12 requests/minute (`429 CHAT_RATE_LIMITED` + `Retry-After`); raw provider errors are never returned.
+- **Errors** — `400 VALIDATION_ERROR`, `429 CHAT_RATE_LIMITED`, `502 AI_PROVIDER_ERROR` (empty/leaked reply or generic provider failure), `503 AI_QUOTA_EXCEEDED` (provider quota/429), `503 AI_UNAVAILABLE` (no `GEMINI_API_KEY` configured), `504 AI_TIMEOUT`.
+
 ### `GET /api/dashboard/stats`
 
 `admin` or `volunteer` only (`403 FORBIDDEN` otherwise). Counts are read live from MongoDB with no cache:
@@ -311,6 +324,8 @@ src/
   routes/users.ts         GET /api/users, PATCH /api/users/:id/role, PATCH /api/users/:id/status
   routes/donation-requests.ts  Donation request create/list/view/edit/delete/status/accept endpoints
   routes/dashboard.ts     GET /api/dashboard/stats
+  routes/chat.ts          POST /api/chat (public Rokto Guide chat route)
+  lib/chat.ts             Rokto Guide prompt, WHO knowledge base, limits, rate limiter, Gemini provider, output sanitizer
   lib/blood.ts            Blood group / role / status constants
   lib/donation.ts         Donation request document, statuses, serializer and indexes
   lib/donation-schemas.ts Strict Zod create/update/status/list schemas + date/time checks
@@ -325,6 +340,7 @@ test/
   core.test.ts            Env validation, serialization, lookup helpers and Zod schemas
   api.test.ts             End-to-end HTTP tests (real EdDSA JWT + local JWKS, in-memory fake DB)
   donation.test.ts        Donation request lifecycle, ownership, validation, pagination/filtering and stats
+  chat.test.ts            Rokto Guide env config, prompt/safety helpers, input limits, provider errors/timeouts/rate limits and no-storage checks
   helpers/fake-db.ts      Minimal MongoDB driver stand-in for tests (users, sessions, donation requests)
 ```
 
@@ -344,7 +360,7 @@ test/
 2. Build command: `npm install && npm run build` (or `npm ci && npm run build`).
 3. Start command: `npm start`.
 4. Health check path: `/health`.
-5. Set environment variables in the Render dashboard: `MONGODB_URI`, `MONGODB_DB_NAME`, `BETTER_AUTH_URL` (the Vercel production URL, no trailing slash), `CORS_ORIGINS` (same origin, plus any preview origins you use). Do **not** set `PORT`; Render injects it and the server binds to it.
+5. Set environment variables in the Render dashboard: `MONGODB_URI`, `MONGODB_DB_NAME`, `BETTER_AUTH_URL` (the Vercel production URL, no trailing slash), `CORS_ORIGINS` (same origin, plus any preview origins you use). Optionally add `GEMINI_API_KEY` (and `GEMINI_MODEL` if you want a different model) to enable Rokto Guide AI answers; without it the chatbot gracefully serves its static FAQ. Do **not** set `PORT`; Render injects it and the server binds to it.
 6. Set the same `MONGODB_URI` database and `MONGODB_DB_NAME` on the Vercel client, and point the client's `NEXT_PUBLIC_API_URL` at this service's `https://<service>.onrender.com` URL.
 7. If MongoDB Atlas restricts network access, allow Render's outbound IPs (or `0.0.0.0/0` for a demo cluster).
 
@@ -355,5 +371,6 @@ test/
 - `test/core.test.ts` covers environment parsing/normalization, user serialization, lookup filters, regex escaping, active-admin counting and every request schema.
 - `test/api.test.ts` boots the real Express app on an ephemeral port with a local JWKS server and real EdDSA-signed tokens, then exercises `/health`, CORS, 404/JSON errors, token failures (expired, wrong key, wrong issuer/audience, missing subject, HS256 downgrade, unreachable JWKS), database-backed role/status checks, profile updates, admin listing/filtering/pagination and all role/status safeguards.
 - `test/donation.test.ts` uses the same real-token harness to cover default `pending` status, authenticated creation, blocked-account denial, self-acceptance and duplicate acceptance, atomic acceptance, donor ownership vs admin all-access vs volunteer status-only access, forbidden edit/delete, invalid transitions, pagination and status filtering, strict rejection of spoofed identity/status/donor/timestamp fields and real DB-backed dashboard stats.
+- `test/chat.test.ts` covers optional Gemini env parsing (`GEMINI_MODEL` default), the required education-only system instructions and WHO source links, strict input/history limits, output sanitization (control chars, truncation, leaked prompt/key rejection), provider timeout/quota/generic error mapping without leaking details, per-IP rate limiting with `Retry-After`, `503 AI_UNAVAILABLE` without credentials, and asserts no request/auth data reaches the provider and no transcripts are stored in the database.
 
 A live end-to-end smoke test against MongoDB Atlas and the running client still requires real credentials (see the root assignment checklist).

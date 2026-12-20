@@ -3,6 +3,20 @@ import { z } from "zod";
 
 export type NodeEnv = "development" | "test" | "production";
 
+/** Cost-efficient default for Rokto Guide; override with GEMINI_MODEL. */
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+
+const optionalTrimmedString = (maxLength: number) =>
+  z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z
+      .string()
+      .trim()
+      .max(maxLength, `Must be ${maxLength} characters or fewer.`)
+      .optional(),
+  );
+
 export interface ServerEnv {
   nodeEnv: NodeEnv;
   port: number;
@@ -12,6 +26,13 @@ export interface ServerEnv {
   betterAuthUrl: string;
   /** Explicit browser origins allowed by CORS. */
   corsOrigins: string[];
+  /**
+   * Optional Gemini credentials for Rokto Guide. Server-only: never sent to
+   * the browser or logged. When absent, /api/chat responds 503 AI_UNAVAILABLE
+   * and the client falls back to its static FAQ; every other feature works.
+   */
+  geminiApiKey: string | null;
+  geminiModel: string;
 }
 
 const rawEnvSchema = z.object({
@@ -28,6 +49,10 @@ const rawEnvSchema = z.object({
   MONGODB_DB_NAME: z.string().trim().min(1, "MONGODB_DB_NAME is required."),
   BETTER_AUTH_URL: z.string().trim().min(1, "BETTER_AUTH_URL is required."),
   CORS_ORIGINS: z.string().trim().min(1, "CORS_ORIGINS is required."),
+  // Optional AI configuration. Missing or blank values disable the AI route
+  // gracefully instead of failing startup.
+  GEMINI_API_KEY: optionalTrimmedString(512),
+  GEMINI_MODEL: optionalTrimmedString(100),
 });
 
 /**
@@ -120,6 +145,8 @@ export function loadEnv(options: { loadDotenv?: boolean } = {}): ServerEnv {
     mongodbDbName: value.MONGODB_DB_NAME,
     betterAuthUrl: normalizeBaseUrl(value.BETTER_AUTH_URL),
     corsOrigins: parseCorsOrigins(value.CORS_ORIGINS),
+    geminiApiKey: value.GEMINI_API_KEY ?? null,
+    geminiModel: value.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL,
   };
   return cachedEnv;
 }
