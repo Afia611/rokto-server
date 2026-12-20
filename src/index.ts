@@ -1,10 +1,12 @@
 import { createApp } from "./app.js";
 import { loadEnv } from "./config/env.js";
-import { closeDatabase, connectToDatabase } from "./db/mongo.js";
+import { closeDatabase, connectToDatabase, getDb } from "./db/mongo.js";
+import { ensureDonationRequestIndexes } from "./lib/donation.js";
 
 async function main(): Promise<void> {
   const env = loadEnv();
   await connectToDatabase();
+  await ensureDonationRequestIndexes(getDb());
 
   const app = createApp();
   const server = app.listen(env.port, () => {
