@@ -147,6 +147,14 @@ class FakeCursor {
 
 export class FakeCollection {
   docs: StoredDocument[] = [];
+  indexes: { key: Record<string, 1 | -1>; name?: string }[] = [];
+
+  async createIndexes(
+    indexes: { key: Record<string, 1 | -1>; name?: string }[],
+  ): Promise<string[]> {
+    this.indexes.push(...indexes);
+    return indexes.map((index) => index.name ?? "");
+  }
 
   async findOne(
     filter: Record<string, unknown>,
@@ -164,6 +172,26 @@ export class FakeCollection {
   async countDocuments(filter: Record<string, unknown> = {}): Promise<number> {
     return this.docs.filter((document) => matchesFilter(document, filter))
       .length;
+  }
+
+  async insertOne(document: Record<string, unknown>): Promise<{ insertedId: ObjectId | string }> {
+    const insertedId =
+      document._id instanceof ObjectId || typeof document._id === "string"
+        ? document._id
+        : new ObjectId();
+    this.docs.push({ ...document, _id: insertedId });
+    return { insertedId };
+  }
+
+  async deleteOne(
+    filter: Record<string, unknown>,
+  ): Promise<{ deletedCount: number }> {
+    const index = this.docs.findIndex((document) =>
+      matchesFilter(document, filter),
+    );
+    if (index === -1) return { deletedCount: 0 };
+    this.docs.splice(index, 1);
+    return { deletedCount: 1 };
   }
 
   async findOneAndUpdate(
