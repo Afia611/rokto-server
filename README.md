@@ -1,8 +1,8 @@
 # blood-donation-server
 
-Express + TypeScript API for **Rokto**, a blood donation platform. It verifies short-lived JWTs issued by the companion Next.js app (`blood-donation-client`, Better Auth with the JWT plugin) against Better Auth's public JWKS, and serves profile and administrator-only user-management endpoints backed by the shared MongoDB database.
+Express + TypeScript API for **Rokto**, a blood donation platform. It verifies short-lived JWTs issued by the companion Next.js app (`blood-donation-client`, Better Auth with the JWT plugin) against Better Auth's public JWKS, and serves profile, user-management, blood donation request and dashboard statistics endpoints backed by the shared MongoDB database.
 
-Phase 1 scope: authentication verification, the current-user profile API and role-aware user management. Blood requests and content management are intentionally out of scope.
+Phase 1 delivered authentication verification, the current-user profile API and role-aware user management. Phase 2 adds the `donationRequests` data model, owner/admin/volunteer request workflows, the atomic donor acceptance transition and live dashboard statistics. A public request listing, donor search, homepage content and payments/funding remain intentionally out of scope.
 
 ## Features
 
@@ -18,8 +18,16 @@ Phase 1 scope: authentication verification, the current-user profile API and rol
     - no self role changes (`403 SELF_ROLE_CHANGE`) or self-blocking (`403 SELF_BLOCK_NOT_ALLOWED`),
     - the last active administrator cannot be demoted or blocked (`409 LAST_ACTIVE_ADMIN`),
     - blocking deletes the target's Better Auth sessions immediately.
+  - `POST /api/donation-requests`, `GET /api/donation-requests/mine` — active donors create requests (requester identity, `pending` status, donor fields and timestamps are server-assigned) and list their own requests newest first.
+  - `GET /api/donation-requests/all` — admin/volunteer review queue across every request, with server-side pagination and status filtering.
+  - `GET /api/donation-requests/:id`, `PATCH /api/donation-requests/:id`, `DELETE /api/donation-requests/:id` — owners, administrators and (read-only) volunteers can view; only the owner or an administrator can edit or delete. Volunteers receive `403 FORBIDDEN` for edit/delete.
+  - `PATCH /api/donation-requests/:id/status` — in-progress requests can be marked `done` or `canceled` by the owner, a volunteer or an administrator; every other transition is rejected with `409 INVALID_STATUS_TRANSITION`.
+  - `POST /api/donation-requests/:id/accept` — active donors accept a `pending` request. A single conditional `findOneAndUpdate` records the authenticated donor's id, name and email atomically; duplicate acceptance, self-acceptance and non-pending requests are rejected.
+  - `GET /api/dashboard/stats` — admin/volunteer live counts: total donors (users with role `donor`), total blood donation requests and total funding (intentionally `0 BDT` because no payments/funding exist in this phase).
+- **Validated Bangladesh geography** — `@bangladeshi/bangladesh-address` supplies all 64 districts and 496 upazilas; donation requests validate district/upazila pairs server-side, while `PATCH /api/me` keeps Phase 1 free-text locality behaviour.
+- **Donation request indexes** — `requesterId + createdAt`, `status + createdAt` and `createdAt` created safely on startup.
 - **Safe `promote-admin` CLI** that only promotes an existing registered account, never creates users or handles passwords.
-- **Hardening** — Helmet security headers, explicit CORS allowlist (no wildcard, no credentials), 32 kB JSON body limit, JSON 404/error envelope, generic 500s without leaking internals, graceful shutdown on `SIGTERM`/`SIGINT`.
+- **Hardening** — Helmet security headers, explicit CORS allowlist (no wildcard, no credentials), 32 kB JSON body limit, strict Zod schemas, JSON 404/error envelope, generic 500s without leaking internals, graceful shutdown on `SIGTERM`/`SIGINT`.
 
 ## Tech stack
 
@@ -82,6 +90,29 @@ All routes return JSON. Protected routes require `Authorization: Bearer <jwt>`; 
   "createdAt": "2026-01-15T10:30:00.000Z",
   "updatedAt": "2026-01-15T10:30:00.000Z"
 }
+
+// Donation request object returned inside `{ "request": ... }` / `requests: [...]`
+{
+  "id": "665f1c2ab8f1e2a4d5c6b7a9",
+  "requesterId": "665f1c2ab8f1e2a4d5c6b7a8",
+  "requesterName": "Ayesha Rahman",
+  "requesterEmail": "ayesha@example.com",
+  "recipientName": "Rahima Begum",
+  "recipientDistrict": "Dhaka",
+  "recipientUpazila": "Savar",
+  "hospitalName": "Savar Upazila Health Complex",
+  "fullAddress": "House 12, Road 4, Savar, Dhaka",
+  "bloodGroup": "O+",
+  "donationDate": "2026-02-10",                       // Bangladesh local date (YYYY-MM-DD)
+  "donationTime": "10:30",                            // Bangladesh local 24h time (HH:mm)
+  "requestMessage": "Required for an upcoming surgery.",
+  "status": "inprogress",                             // pending | inprogress | done | canceled
+  "donorId": "665f1c2ab8f1e2a4d5c6b7aa",              // null unless status is inprogress
+  "donorName": "Tanvir Ahmed",                        // null unless status is inprogress
+  "donorEmail": "tanvir@example.com",                 // null unless status is inprogress
+  "createdAt": "2026-01-15T10:30:00.000Z",
+  "updatedAt": "2026-01-15T10:30:00.000Z"
+}
 ```
 
 ### Error shape
@@ -96,7 +127,7 @@ All routes return JSON. Protected routes require `Authorization: Bearer <jwt>`; 
 }
 ```
 
-`details` is present for `VALIDATION_ERROR` only. Codes: `INVALID_JSON`, `BAD_REQUEST`, `PAYLOAD_TOO_LARGE`, `UNAUTHENTICATED`, `INVALID_TOKEN`, `ACCOUNT_NOT_FOUND`, `AUTH_UNAVAILABLE`, `ACCOUNT_BLOCKED`, `FORBIDDEN`, `VALIDATION_ERROR`, `SELF_ROLE_CHANGE`, `SELF_BLOCK_NOT_ALLOWED`, `LAST_ACTIVE_ADMIN`, `USER_NOT_FOUND`, `NOT_FOUND`, `INTERNAL_ERROR`.
+`details` is present for `VALIDATION_ERROR` only. Codes: `INVALID_JSON`, `BAD_REQUEST`, `PAYLOAD_TOO_LARGE`, `UNAUTHENTICATED`, `INVALID_TOKEN`, `ACCOUNT_NOT_FOUND`, `AUTH_UNAVAILABLE`, `ACCOUNT_BLOCKED`, `FORBIDDEN`, `VALIDATION_ERROR`, `SELF_ROLE_CHANGE`, `SELF_BLOCK_NOT_ALLOWED`, `LAST_ACTIVE_ADMIN`, `USER_NOT_FOUND`, `REQUEST_NOT_FOUND`, `SELF_ACCEPT_FORBIDDEN`, `REQUEST_NOT_PENDING`, `INVALID_STATUS_TRANSITION`, `NOT_FOUND`, `INTERNAL_ERROR`.
 
 ### `GET /health`
 
@@ -174,6 +205,78 @@ Admin only. Body `{ "status": "active" | "blocked" }` (strict).
 
 Blocking deletes the target's Better Auth `session` documents immediately, so their browser session is revoked; the client's session hook also refuses existing sessions for blocked accounts. Unblocking restores access without re-registration.
 
+### Donation request endpoints
+
+Every `/api/donation-requests` route requires a verified token for an active account; role and ownership checks use the fresh database row, never token claims.
+
+#### `POST /api/donation-requests`
+
+Active `donor` only. Body is strict — only these fields are accepted (unknown keys such as `requesterId`, `requesterName`, `requesterEmail`, `status`, `donorId`, `donorName`, `donorEmail`, `createdAt` or `updatedAt` are rejected with `400 VALIDATION_ERROR`):
+
+| Field | Rules |
+| --- | --- |
+| `recipientName` | String, trimmed, 2–80 characters. |
+| `recipientDistrict` | Canonical district from `@bangladeshi/bangladesh-address`. |
+| `recipientUpazila` | Upazila belonging to that district. |
+| `hospitalName` | String, trimmed, 2–120 characters. |
+| `fullAddress` | String, trimmed, 5–250 characters. |
+| `bloodGroup` | One of the 8 supported groups. |
+| `donationDate` | Real calendar date `YYYY-MM-DD`, stored without UTC conversion. |
+| `donationTime` | 24-hour `HH:mm`. |
+| `requestMessage` | String, trimmed, 5–500 characters. |
+
+Requester identity is copied from the authenticated user, `status` is always initialized to `pending` and donor fields start as `null`. Returns `201 { "request": DonationRequest }`. Non-donors get `403 FORBIDDEN`.
+
+#### `GET /api/donation-requests/mine`
+
+Any active authenticated account; returns only requests where `requesterId` is the caller. Query: `page` (default `1`), `limit` (default `10`, max `50`), optional `status`. Sorted newest first (`createdAt` desc, `_id` desc); pages past the end are clamped to the last page. Returns `{ "requests": DonationRequest[], "pagination": { "page", "limit", "total", "totalPages" } }`.
+
+#### `GET /api/donation-requests/all`
+
+`admin` or `volunteer` only (`403 FORBIDDEN` for donors). Same query parameters, ordering and response shape as `/mine`, across every request.
+
+#### `GET /api/donation-requests/:id`
+
+Owners (donors whose `requesterId` matches), administrators and volunteers can view. Other donors get `403 FORBIDDEN`. Missing or malformed ids return `404 REQUEST_NOT_FOUND`. Returns `{ "request": DonationRequest }`. Donor identity fields are serialized only while `status === "inprogress"` and are `null` otherwise.
+
+#### `PATCH /api/donation-requests/:id`
+
+Owner or administrator only; volunteers and other donors get `403 FORBIDDEN`. Body is a strict subset of the create fields above with at least one field; requester identity, status, donor fields and timestamps are rejected. District/upazila pairs are validated against the merged values. Returns `{ "request": DonationRequest }`.
+
+#### `DELETE /api/donation-requests/:id`
+
+Owner or administrator only; volunteers and other donors get `403 FORBIDDEN`. Returns `200 { "deleted": true, "id": "<id>" }`; missing ids return `404 REQUEST_NOT_FOUND`.
+
+#### `PATCH /api/donation-requests/:id/status`
+
+Owner, volunteer or administrator. Body `{ "status": "done" | "canceled" }` (strict; any other status or extra field is a `400 VALIDATION_ERROR`). Only `inprogress -> done|canceled` is allowed; `pending -> inprogress` exists only through `/accept`, and `done`/`canceled` are terminal, so every other transition returns `409 INVALID_STATUS_TRANSITION`. Returns `{ "request": DonationRequest }`.
+
+#### `POST /api/donation-requests/:id/accept`
+
+Active `donor` only; the body is ignored. Records `donorId`, `donorName` and `donorEmail` from the authenticated user and moves the request from `pending` to `inprogress` in a single conditional `findOneAndUpdate` (`{ _id, status: "pending", requesterId: { $ne: donorId } }`), so two donors cannot both accept the same request.
+
+| Status | When |
+| --- | --- |
+| `200` | Accepted; returns `{ "request": DonationRequest }` with donor fields populated. |
+| `403 SELF_ACCEPT_FORBIDDEN` | The requester tries to accept their own request. |
+| `404 REQUEST_NOT_FOUND` | Missing or malformed id. |
+| `409 REQUEST_NOT_PENDING` | Already accepted, done or canceled. |
+
+### `GET /api/dashboard/stats`
+
+`admin` or `volunteer` only (`403 FORBIDDEN` otherwise). Counts are read live from MongoDB with no cache:
+
+```jsonc
+{
+  "stats": {
+    "totalDonors": 12,   // user documents whose role is donor
+    "totalFunding": 0,   // placeholders until payments/funding exist
+    "currency": "BDT",
+    "totalRequests": 7   // every donation request across all statuses
+  }
+}
+```
+
 ### Authentication flow
 
 1. The user signs in on the client (Better Auth email/password session cookie, httpOnly).
@@ -206,7 +309,12 @@ src/
   routes/health.ts        GET /health
   routes/me.ts            GET/PATCH /api/me
   routes/users.ts         GET /api/users, PATCH /api/users/:id/role, PATCH /api/users/:id/status
+  routes/donation-requests.ts  Donation request create/list/view/edit/delete/status/accept endpoints
+  routes/dashboard.ts     GET /api/dashboard/stats
   lib/blood.ts            Blood group / role / status constants
+  lib/donation.ts         Donation request document, statuses, serializer and indexes
+  lib/donation-schemas.ts Strict Zod create/update/status/list schemas + date/time checks
+  lib/geography.ts        Verified Bangladesh district/upazila lookup from @bangladeshi/bangladesh-address
   lib/http-error.ts       HttpError + helpers
   lib/schemas.ts          Zod request schemas and issue formatter
   lib/serialize-user.ts   Public user shape (never exposes password or internal fields)
@@ -216,13 +324,16 @@ src/
 test/
   core.test.ts            Env validation, serialization, lookup helpers and Zod schemas
   api.test.ts             End-to-end HTTP tests (real EdDSA JWT + local JWKS, in-memory fake DB)
-  helpers/fake-db.ts      Minimal MongoDB driver stand-in for tests
+  donation.test.ts        Donation request lifecycle, ownership, validation, pagination/filtering and stats
+  helpers/fake-db.ts      Minimal MongoDB driver stand-in for tests (users, sessions, donation requests)
 ```
 
 ## Security notes
 
 - Server-owned fields (`role`, `status`) are `input: false` in Better Auth and rejected by the strict `PATCH /api/me` schema.
-- Responses are built from an explicit allowlist (`toPublicUser`), so hashed passwords, tokens and unknown adapter fields never leave the server.
+- Donation request writes use strict Zod schemas: requester identity, status, donor fields and timestamps are never accepted from client input. Acceptance records donor identity only from the verified database user inside a single conditional update, preventing duplicate acceptance and self-acceptance.
+- Donor contact fields are serialized only while a request is `inprogress`; completed and canceled requests hide them. Donation dates and times are validated/stored as local `YYYY-MM-DD` / `HH:mm` strings, never converted through UTC.
+- Responses are built from explicit allowlists (`toPublicUser`, `toPublicDonationRequest`), so hashed passwords, tokens and unknown document fields never leave the server.
 - CORS uses an origin allowlist from `CORS_ORIGINS`; requests from other origins receive no CORS headers. `credentials` is disabled because the API authenticates with Bearer tokens only.
 - Error responses never include stack traces; unexpected errors are logged server-side and returned as `500 INTERNAL_ERROR`.
 - `.env` files are git-ignored; `.env.example` contains placeholders only.
@@ -239,9 +350,10 @@ test/
 
 ## Testing
 
-`npm test` runs 57 tests with no external services:
+`npm test` runs the full suite with no external services:
 
 - `test/core.test.ts` covers environment parsing/normalization, user serialization, lookup filters, regex escaping, active-admin counting and every request schema.
 - `test/api.test.ts` boots the real Express app on an ephemeral port with a local JWKS server and real EdDSA-signed tokens, then exercises `/health`, CORS, 404/JSON errors, token failures (expired, wrong key, wrong issuer/audience, missing subject, HS256 downgrade, unreachable JWKS), database-backed role/status checks, profile updates, admin listing/filtering/pagination and all role/status safeguards.
+- `test/donation.test.ts` uses the same real-token harness to cover default `pending` status, authenticated creation, blocked-account denial, self-acceptance and duplicate acceptance, atomic acceptance, donor ownership vs admin all-access vs volunteer status-only access, forbidden edit/delete, invalid transitions, pagination and status filtering, strict rejection of spoofed identity/status/donor/timestamp fields and real DB-backed dashboard stats.
 
 A live end-to-end smoke test against MongoDB Atlas and the running client still requires real credentials (see the root assignment checklist).
