@@ -53,30 +53,6 @@ cd rokto-server
 npm ci
 ```
 
-Create `.env` from `.env.example` and fill in your own credentials:
-
-```dotenv
-NODE_ENV=development
-PORT=5000
-MONGODB_URI=your_mongodb_connection_string
-MONGODB_DB_NAME=blood_donation
-BETTER_AUTH_URL=http://localhost:3000
-CORS_ORIGINS=http://localhost:3000
-GEMINI_API_KEY=your_gemini_key
-GEMINI_MODEL=gemini-3.5-flash-lite
-SSLCOMMERZ_STORE_ID=your_sandbox_store_id
-SSLCOMMERZ_STORE_PASSWORD=your_sandbox_store_password
-SSLCOMMERZ_IS_LIVE=false
-SERVER_URL=http://localhost:5000
-```
-
-The Gemini model may be overridden with a supported model available to your API key. Gemini and SSLCommerz credentials are needed for those integrations; the rest of the API can run without them. Both repositories must use the same MongoDB database. `BETTER_AUTH_URL` must match the frontend's authentication origin exactly.
-
-```bash
-npm run dev
-```
-
-Check <http://localhost:5000/health>.
 
 ### Scripts
 
