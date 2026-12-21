@@ -402,3 +402,6 @@ A live end-to-end smoke test against MongoDB Atlas and the running client still 
 
 ### Public discovery and contact
 GET /api/public/donation-requests lists pending requests (recipient name, date/time, location and group). GET /api/public/donors requires bloodGroup, district and upazila and returns only active donors with explicit directory consent; email is not exposed. GET /api/donation-requests/browse/:id requires verified JWT and active account. POST /api/public/contact stores validated inquiries in contactMessages. GET /api/public/contact-inbox requires an active administrator. Public lists are paginated.
+
+### Sandbox funding
+Configure SSLCOMMERZ_STORE_ID, SSLCOMMERZ_STORE_PASSWORD, SSLCOMMERZ_IS_LIVE=false and SERVER_URL. The hosted sandbox gateway uses /api/funding/success, /fail, /cancel and /ipn. SERVER_URL must be a publicly reachable HTTPS server for deployed IPN callbacks. Only server-validated BDT amounts with a matching transaction ID, validation ID and safe risk status become paid, and repeated callbacks cannot double-count. Risky payments remain in review. Failed/canceled browser returns never mark a payment paid. All funding is simulated, not real money. The authenticated listing contains paid transactions only; transaction detail is owner/admin-only.

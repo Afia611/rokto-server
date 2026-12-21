@@ -33,6 +33,9 @@ export interface ServerEnv {
    */
   geminiApiKey: string | null;
   geminiModel: string;
+  sslStoreId: string | null;
+  sslPassword: string | null;
+  serverUrl: string;
 }
 
 const rawEnvSchema = z.object({
@@ -53,6 +56,10 @@ const rawEnvSchema = z.object({
   // gracefully instead of failing startup.
   GEMINI_API_KEY: optionalTrimmedString(512),
   GEMINI_MODEL: optionalTrimmedString(100),
+  SSLCOMMERZ_STORE_ID: optionalTrimmedString(100),
+  SSLCOMMERZ_STORE_PASSWORD: optionalTrimmedString(200),
+  SSLCOMMERZ_IS_LIVE: z.enum(["false"]).default("false"),
+  SERVER_URL: optionalTrimmedString(255),
 });
 
 /**
@@ -147,6 +154,9 @@ export function loadEnv(options: { loadDotenv?: boolean } = {}): ServerEnv {
     corsOrigins: parseCorsOrigins(value.CORS_ORIGINS),
     geminiApiKey: value.GEMINI_API_KEY ?? null,
     geminiModel: value.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL,
+    sslStoreId: value.SSLCOMMERZ_STORE_ID ?? null,
+    sslPassword: value.SSLCOMMERZ_STORE_PASSWORD ?? null,
+    serverUrl: normalizeBaseUrl(value.SERVER_URL ?? `http://localhost:${value.PORT}`, "SERVER_URL"),
   };
   return cachedEnv;
 }

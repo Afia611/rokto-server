@@ -2,6 +2,8 @@ import cors from "cors";
 import express, { type Express } from "express";
 import helmet from "helmet";
 import type { Db } from "mongodb";
+import { createSandboxGateway, type FundingGateway } from "./lib/funding.js";
+import { createFundingRouter } from "./routes/funding.js";
 import { getEnv } from "./config/env.js";
 import { getDb } from "./db/mongo.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
@@ -16,6 +18,7 @@ import { createUsersRouter } from "./routes/users.js";
 export interface AppOptions {
   /** Optional overrides for the public Rokto Guide chat route (tests). */
   chat?: ChatRouterOptions;
+  funding?: FundingGateway;
 }
 
 /**
@@ -62,6 +65,8 @@ export function createApp(
   app.use("/api/users", createUsersRouter(db));
   app.use("/api/donation-requests", createDonationRequestsRouter(db));
   app.use("/api/dashboard", createDashboardRouter(db));
+  const gateway = options.funding ?? (env.sslStoreId && env.sslPassword ? createSandboxGateway({ storeId: env.sslStoreId, password: env.sslPassword, serverUrl: env.serverUrl }) : null);
+  app.use("/api/funding", createFundingRouter(db, env.betterAuthUrl, gateway));
   app.use(
     "/api/chat",
     createChatRouter({
