@@ -1,20 +1,12 @@
-import {
-  isUpazila,
-  isValidDistrict,
-} from "@bangladeshi/bangladesh-address";
+import { GEOCODE } from "./geocode-data.js";
 
-/**
- * Bangladesh geography validation backed by @bangladeshi/bangladesh-address
- * (64 districts, 496 upazilas). The same package powers the client selectors,
- * so values accepted by the form are accepted by the API.
- */
+/** Same repository-sourced locations and stable storage values as the client. */
+const districtMap = new Map(GEOCODE.map(d => [d.value, new Set(d.upazilas.map(u => u.value))]));
+
 export function isValidDistrictName(value: string): boolean {
-  return isValidDistrict(value.trim());
+  return districtMap.has(value.trim());
 }
 
-export function isValidUpazilaForDistrict(
-  upazila: string,
-  district: string,
-): boolean {
-  return isUpazila(upazila.trim(), district.trim());
+export function isValidUpazilaForDistrict(upazila: string, district: string): boolean {
+  return districtMap.get(district.trim())?.has(upazila.trim()) ?? false;
 }

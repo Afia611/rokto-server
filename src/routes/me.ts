@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { Db } from "mongodb";
 import { notFound, validationError } from "../lib/http-error.js";
 import { formatZodIssues, updateMeSchema } from "../lib/schemas.js";
+import { isValidDistrictName, isValidUpazilaForDistrict } from "../lib/geography.js";
 import { toPublicUser, type UserDocument } from "../lib/serialize-user.js";
 import { findUserDocumentById, usersCollection } from "../lib/users.js";
 import {
@@ -41,6 +42,17 @@ export function createMeRouter(db: Db): Router {
         "Your account could not be found. Please sign in again.",
         "ACCOUNT_NOT_FOUND",
       );
+    }
+
+    if (input.district !== undefined || input.upazila !== undefined) {
+      const district = input.district ?? existing.district ?? "";
+      const upazila = input.upazila ?? existing.upazila ?? "";
+      if (!isValidDistrictName(district)) {
+        throw validationError([{ field: "district", message: "Select a valid Bangladesh district." }]);
+      }
+      if (!isValidUpazilaForDistrict(upazila, district)) {
+        throw validationError([{ field: "upazila", message: "Select an upazila in the chosen district." }]);
+      }
     }
 
     const setFields: Partial<

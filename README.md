@@ -29,7 +29,7 @@ Phase 1 delivered authentication verification, the current-user profile API and 
   - `POST /api/donation-requests/:id/accept` — active donors accept a `pending` request. A single conditional `findOneAndUpdate` records the authenticated donor's id, name and email atomically; duplicate acceptance, self-acceptance and non-pending requests are rejected.
   - `GET /api/dashboard/stats` — admin/volunteer live counts: total donors (users with role `donor`), total blood donation requests and total funding (intentionally `0 BDT` because no payments/funding exist in this phase).
   - `POST /api/chat` — public, unauthenticated **Rokto Guide** blood donation education chatbot backed by Google Gemini (`@google/genai`) with a curated WHO knowledge base, English + Bangla support, and built-in privacy/cost safeguards (see below). Returns `503 AI_UNAVAILABLE` when `GEMINI_API_KEY` is not configured so the client falls back to its static FAQ.
-- **Validated Bangladesh geography** — `@bangladeshi/bangladesh-address` supplies all 64 districts and 496 upazilas; donation requests validate district/upazila pairs server-side, while `PATCH /api/me` keeps Phase 1 free-text locality behaviour.
+- **Validated Bangladesh geography** — Bundled Bangladesh GeoCode supplies 64 districts and 497 source upazila rows, plus one legacy location; donation requests and profile location changes validate district/upazila pairs server-side.
 - **Donation request indexes** — `requesterId + createdAt`, `status + createdAt`, `donorId + createdAt` and `createdAt` created safely on startup.
 - **Safe `promote-admin` CLI** that only promotes an existing registered account, never creates users or handles passwords.
 - **Hardening** — Helmet security headers, explicit CORS allowlist (no wildcard, no credentials), 32 kB JSON body limit, strict Zod schemas, JSON 404/error envelope, generic 500s without leaking internals, graceful shutdown on `SIGTERM`/`SIGINT`.
@@ -226,7 +226,7 @@ Active `donor` only. Body is strict — only these fields are accepted (unknown 
 | Field | Rules |
 | --- | --- |
 | `recipientName` | String, trimmed, 2–80 characters. |
-| `recipientDistrict` | Canonical district from `@bangladeshi/bangladesh-address`. |
+| `recipientDistrict` | Stable district value from the bundled Bangladesh GeoCode dataset. |
 | `recipientUpazila` | Upazila belonging to that district. |
 | `hospitalName` | String, trimmed, 2–120 characters. |
 | `fullAddress` | String, trimmed, 5–250 characters. |
@@ -353,7 +353,7 @@ src/
   lib/blood.ts            Blood group / role / status constants
   lib/donation.ts         Donation request document, statuses, serializer and indexes
   lib/donation-schemas.ts Strict Zod create/update/status/list schemas + date/time checks
-  lib/geography.ts        Verified Bangladesh district/upazila lookup from @bangladeshi/bangladesh-address
+  lib/geography.ts        Bundled Bangladesh GeoCode district/upazila lookup
   lib/ics.ts              RFC 5545 .ics generation for accepted commitments (Asia/Dhaka, escaped + folded)
   lib/http-error.ts       HttpError + helpers
   lib/schemas.ts          Zod request schemas and issue formatter
@@ -405,3 +405,6 @@ GET /api/public/donation-requests lists pending requests (recipient name, date/t
 
 ### Sandbox funding
 Configure SSLCOMMERZ_STORE_ID, SSLCOMMERZ_STORE_PASSWORD, SSLCOMMERZ_IS_LIVE=false and SERVER_URL. The hosted sandbox gateway uses /api/funding/success, /fail, /cancel and /ipn. SERVER_URL must be a publicly reachable HTTPS server for deployed IPN callbacks. Only server-validated BDT amounts with a matching transaction ID, validation ID and safe risk status become paid, and repeated callbacks cannot double-count. Risky payments remain in review. Failed/canceled browser returns never mark a payment paid. All funding is simulated, not real money. The authenticated listing contains paid transactions only; transaction detail is owner/admin-only.
+
+### Bangladesh GeoCode data
+Location options and validation use the assignment-supplied [Bangladesh GeoCode](https://github.com/nuhil/bangladesh-geocode) JSON snapshot (64 districts and 497 upazila rows). Stable internal values preserve earlier Rokto records; updated source labels are shown in dropdowns, with one corrected district typo. Mokamtola is retained as a clearly labeled legacy location for existing records. The two new Thakurgaon entries have no BBS code in the supplied dataset; the app includes them as supplied, without claiming independent official verification. No database migration is required for values previously selected in Rokto. See `GEOCODE-LICENSE.txt`. Both repositories bundle the same data; no runtime geography service is called.
