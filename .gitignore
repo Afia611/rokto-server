@@ -8,7 +8,6 @@ dist/
 # environment files — never commit real credentials
 .env
 .env.*
-!.env.example
 
 # logs
 npm-debug.log*

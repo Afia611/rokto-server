@@ -3,16 +3,7 @@ import { closeDatabase, connectToDatabase } from "../db/mongo.js";
 import { toPublicUser } from "../lib/serialize-user.js";
 import { findUserDocumentByEmail, usersCollection } from "../lib/users.js";
 
-/**
- * Safely promotes an EXISTING account to administrator.
- *
- *   npm run promote-admin -- person@example.com
- *
- * - never creates users or sets passwords
- * - only changes `role` (and `updatedAt`), leaving status and profile intact
- * - matching is case-insensitive on the stored email address
- * - safe to run more than once
- */
+
 async function main(): Promise<void> {
   const rawEmail = process.argv
     .slice(2)

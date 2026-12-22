@@ -16,13 +16,8 @@ import { HttpError, validationError } from "../lib/http-error.js";
 import { formatZodIssues } from "../lib/schemas.js";
 
 export interface ChatRouterOptions {
-  /** Gemini API key. When omitted/blank, AI is disabled and 503 is returned. */
   apiKey?: string | null;
   model?: string;
-  /**
-   * Override the provider generator (used by tests). Pass `null` to force the
-   * unavailable state even if a key is configured.
-   */
   generator?: ChatGenerator | null;
   timeoutMs?: number;
   rateLimit?: {
@@ -36,11 +31,6 @@ function clientKey(req: Request): string {
   return req.ip || req.socket.remoteAddress || "unknown";
 }
 
-/**
- * Public Rokto Guide endpoint. Deliberately has no database dependency and no
- * auth middleware: only the validated `messages` array reaches the provider.
- * Nothing is stored after the response is sent.
- */
 export function createChatRouter(options: ChatRouterOptions = {}): Router {
   const router = Router();
   const apiKey = options.apiKey?.trim() || null;

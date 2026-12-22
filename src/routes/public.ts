@@ -27,12 +27,7 @@ function readRequestObjectId(req: Request): ObjectId {
   return new ObjectId(id);
 }
 
-/**
- * Unauthenticated, privacy-minimal sharing endpoint. Only pending requests are
- * visible, and only their blood group, district/upazila, donation date and id
- * are returned. Non-pending or missing requests both return 404 so the route
- * cannot be used to enumerate completed/canceled requests.
- */
+
 export function createPublicRouter(db: Db): Router {
   const router = Router();
   const pageSchema = z.coerce.number().int().min(1).max(10000).default(1);
@@ -105,7 +100,6 @@ export function createPublicRouter(db: Db): Router {
     res.status(201).json({ received: true });
   });
 
-  // Inquiries contain contact details, so only an active administrator may read them.
   router.get("/contact-inbox", createRequireAuth(db), requireActive, requireRole("admin"), async (req, res) => {
     const parsed = pageSchema.safeParse(req.query.page);
     if (!parsed.success) throw new HttpError(400, "VALIDATION_ERROR", "Invalid page.");

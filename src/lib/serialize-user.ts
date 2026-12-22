@@ -8,11 +8,7 @@ import {
   type UserRole,
 } from "./blood.js";
 
-/**
- * Shape of a user document in the shared `user` collection. Better Auth's
- * MongoDB adapter stores `id` as `_id` (an ObjectId for new accounts); string
- * ids are tolerated for older or manually seeded documents.
- */
+
 export interface UserDocument {
   _id: ObjectId | string;
   id?: string;
@@ -23,9 +19,7 @@ export interface UserDocument {
   bloodGroup?: string | null;
   district?: string | null;
   upazila?: string | null;
-  /** Donor self-reported availability. Never implies medical eligibility. */
   availableForDonation?: boolean | null;
-  /** Explicit opt-in for the available-donor directory filter. Separate from availability. */
   directoryConsent?: boolean | null;
   role?: string | null;
   status?: string | null;
@@ -34,7 +28,6 @@ export interface UserDocument {
   updatedAt?: Date | string | null;
 }
 
-/** Safe user representation returned by the API. Never includes secrets. */
 export interface PublicUser {
   id: string;
   name: string;
@@ -71,11 +64,6 @@ export function getDocumentId(doc: Pick<UserDocument, "_id" | "id">): string {
   return String(doc._id);
 }
 
-/**
- * Normalizes a raw database document. Role defaults to `donor` and status
- * defaults to `active` unless explicitly set, so unexpected values never
- * escalate privileges.
- */
 export function toPublicUser(doc: UserDocument): PublicUser {
   return {
     id: getDocumentId(doc),
@@ -85,7 +73,6 @@ export function toPublicUser(doc: UserDocument): PublicUser {
     bloodGroup: normalizeBloodGroup(doc.bloodGroup),
     district: readText(doc.district),
     upazila: readText(doc.upazila),
-    // Conservative defaults: only an explicit `true` opts in to either flag.
     availableForDonation: doc.availableForDonation === true,
     directoryConsent: doc.directoryConsent === true,
     role: normalizeRole(doc.role),

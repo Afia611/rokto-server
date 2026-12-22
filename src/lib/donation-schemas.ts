@@ -19,7 +19,6 @@ const trimmedText = (label: string, min: number, max: number) =>
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** Validates a real calendar date without converting it through a timezone. */
 export function isCalendarDate(value: string): boolean {
   const match = DATE_PATTERN.exec(value);
   if (!match) return false;
@@ -90,20 +89,11 @@ function addLocationIssue(
   }
 }
 
-/**
- * Strict create payload. Identity (`requesterId`, requester name/email),
- * status, donor fields and timestamps are rejected as unknown keys so they
- * can only be assigned by the server.
- */
 export const createDonationRequestSchema = z
   .object(requestFields)
   .strict()
   .superRefine(addLocationIssue);
 
-/**
- * Strict edit payload for the general request fields. Status transitions,
- * donor assignment and ownership changes have dedicated server-only paths.
- */
 export const updateDonationRequestSchema = z
   .object({
     recipientName: requestFields.recipientName.optional(),

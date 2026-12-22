@@ -56,17 +56,6 @@ function requestNotFound(): never {
   );
 }
 
-/**
- * Read access for donation requests:
- * - administrators and volunteers can view every request;
- * - a donor can view their own requests;
- * - the donor assigned to a request (their accepted commitment) can view it;
- * - a donor whose registered blood group matches a pending request can view
- *   its details to decide whether to accept it.
- *
- * Edit, delete and status permissions are intentionally NOT extended to
- * matched or assigned donors — those stay requester/admin/volunteer only.
- */
 function canViewRequest(user: PublicUser, doc: DonationRequestDocument): boolean {
   if (user.role === "admin" || user.role === "volunteer") return true;
   if (user.role !== "donor") return false;
@@ -135,10 +124,6 @@ async function listRequests(
   };
 }
 
-/**
- * Lists the signed-in donor's accepted commitments (requests whose stored
- * `donorId` matches them), projected through the safe commitment allowlist.
- */
 async function listCommitments(
   db: Db,
   donorId: string,
@@ -172,22 +157,14 @@ async function listCommitments(
   };
 }
 
-/** Maximum number of matching pending requests returned on the donor dashboard. */
 const MATCHING_REQUESTS_LIMIT = 3;
 
 export function createDonationRequestsRouter(db: Db): Router {
   const router = Router();
   const requireAuth = createRequireAuth(db);
 
-  // Every donation request route requires a verified token for an active
-  // account; role and ownership checks below use the fresh database user.
   router.use(requireAuth, requireActive);
 
-  /**
-   * POST /api/donation-requests — active donors create a request.
-   * Requester identity comes from the authenticated database user; status is
-   * always initialized to `pending`; donor fields and timestamps are server-set.
-   */
   router.post("/", requireRole("donor"), async (req, res) => {
     const user = getAuthenticatedUser(req);
     const parsed = createDonationRequestSchema.safeParse(req.body ?? {});
@@ -215,10 +192,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     res.status(201).json({ request: toPublicDonationRequest(document) });
   });
 
-  /**
-   * GET /api/donation-requests/mine — the signed-in user's own requests,
-   * newest first, with optional `status` filter and pagination.
-   */
   router.get("/mine", async (req, res) => {
     const user = getAuthenticatedUser(req);
     const query = parseListQuery(req);
@@ -226,13 +199,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     res.json(result);
   });
 
-  /**
-   * GET /api/donation-requests/matching — up to three pending requests that
-   * match the donor's registered blood group and are not their own. Requests
-   * in the donor's district/upazila are prioritized, then newest first.
-   * Matching is based only on the recorded blood group; it makes no medical
-   * compatibility or eligibility claim.
-   */
   router.get("/matching", requireRole("donor"), async (req, res) => {
     const donor = getAuthenticatedUser(req);
     if (!donor.bloodGroup) {
@@ -247,8 +213,6 @@ export function createDonationRequestsRouter(db: Db): Router {
       requesterId: { $ne: donor.id },
     };
 
-    // Progressively broader location tiers. Each tier is capped at the number
-    // of slots left, then merged with deduplication to keep ordering stable.
     const tiers: Filter<DonationRequestDocument>[] = [];
     if (donor.district && donor.upazila) {
       tiers.push({
@@ -272,9 +236,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     const matched: DonationRequestDocument[] = [];
     for (const tier of tiers) {
       if (matched.length >= MATCHING_REQUESTS_LIMIT) break;
-      // Fetch a full page per tier and deduplicate in memory: broader tiers
-      // overlap narrower ones, so a naive `limit(remaining)` query could return
-      // only already-seen documents and miss a valid match.
       const documents = await collection
         .find(tier)
         .sort({ createdAt: -1, _id: -1 })
@@ -292,11 +253,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     res.json({ requests: matched.map(toPublicDonationRequest) });
   });
 
-  /**
-   * GET /api/donation-requests/mine/commitments — active donors list the
-   * requests they accepted (stored `donorId` = signed-in donor), newest first,
-   * with optional status filter and pagination. Read-only projection.
-   */
   router.get(
     "/mine/commitments",
     requireRole("donor"),
@@ -308,10 +264,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     },
   );
 
-  /**
-   * GET /api/donation-requests/mine/commitments/:id/calendar — downloadable
-   * .ics for one of the signed-in donor's own accepted commitments.
-   */
   router.get(
     "/mine/commitments/:id/calendar",
     requireRole("donor"),
@@ -351,18 +303,12 @@ export function createDonationRequestsRouter(db: Db): Router {
     },
   );
 
-  /**
-   * GET /api/donation-requests/all — administrators and volunteers review
-   * every request with optional status filtering and pagination.
-   */
   router.get("/all", requireRole("admin", "volunteer"), async (req, res) => {
     const query = parseListQuery(req);
     const result = await listRequests(db, {}, query);
     res.json(result);
   });
 
-  // Browsing is separate from management. Active signed-in users can read
-  // pending details; other states retain the existing ownership/role checks.
   router.get("/browse/:id", async (req, res) => {
     const user = getAuthenticatedUser(req);
     const document = await donationRequestsCollection(db).findOne({ _id: readRequestObjectId(req) });
@@ -374,10 +320,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     res.json({ request: toPublicDonationRequest(document) });
   });
 
-  /**
-   * GET /api/donation-requests/:id — owners, administrators, volunteers, the
-   * assigned donor and donors matched by blood group for pending requests.
-   */
   router.get("/:id", async (req, res) => {
     const user = getAuthenticatedUser(req);
     const document = await donationRequestsCollection(db).findOne({
@@ -393,11 +335,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     res.json({ request: toPublicDonationRequest(document) });
   });
 
-  /**
-   * POST /api/donation-requests/:id/accept — active donors accept a pending
-   * request. Identity is never read from the body. The transition is a single
-   * conditional update so two donors cannot both accept the same request.
-   */
   router.post("/:id/accept", requireRole("donor"), async (req, res) => {
     const donor = getAuthenticatedUser(req);
     const requestId = readRequestObjectId(req);
@@ -446,11 +383,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     res.json({ request: toPublicDonationRequest(updated) });
   });
 
-  /**
-   * PATCH /api/donation-requests/:id/status — in-progress requests can move
-   * to `done` or `canceled` by their owner, a volunteer or an administrator.
-   * `pending -> inprogress` is only possible through `/accept`.
-   */
   router.patch("/:id/status", async (req, res) => {
     const user = getAuthenticatedUser(req);
     const requestId = readRequestObjectId(req);
@@ -499,11 +431,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     res.json({ request: toPublicDonationRequest(updated) });
   });
 
-  /**
-   * PATCH /api/donation-requests/:id — owner or administrator edits the
-   * general request fields. Status, donor info, requester identity and
-   * timestamps are rejected by the strict schema.
-   */
   router.patch("/:id", async (req, res) => {
     const user = getAuthenticatedUser(req);
     const requestId = readRequestObjectId(req);
@@ -549,10 +476,6 @@ export function createDonationRequestsRouter(db: Db): Router {
     res.json({ request: toPublicDonationRequest(updated) });
   });
 
-  /**
-   * DELETE /api/donation-requests/:id — owner or administrator only.
-   * Volunteers cannot delete requests.
-   */
   router.delete("/:id", async (req, res) => {
     const user = getAuthenticatedUser(req);
     const requestId = readRequestObjectId(req);

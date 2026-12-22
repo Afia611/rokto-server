@@ -35,14 +35,8 @@ export function createUsersRouter(db: Db): Router {
   const usersRouter = Router();
   const requireAuth = createRequireAuth(db);
 
-  // User management is limited to active administrators. The role is re-read
-  // from the database on every request by requireAuth.
   usersRouter.use(requireAuth, requireActive, requireRole("admin"));
 
-  /**
-   * GET /api/users — paginated directory for administrators.
-   * Query: page (default 1), limit (default 10, max 50), search, role, status.
-   */
   usersRouter.get("/", async (req, res) => {
     const parsed = listUsersQuerySchema.safeParse(req.query);
     if (!parsed.success) {
@@ -52,8 +46,6 @@ export function createUsersRouter(db: Db): Router {
 
     const filters: Filter<UserDocument>[] = [];
     if (available === "true") {
-      // Available-donor directory filter: must be an active donor who is both
-      // currently available and has explicitly consented to be listed.
       filters.push({ role: "donor" });
       filters.push({ status: { $ne: "blocked" } });
       filters.push({ availableForDonation: true });
@@ -65,7 +57,6 @@ export function createUsersRouter(db: Db): Router {
     if (status === "blocked") {
       filters.push({ status: "blocked" });
     } else if (status === "active") {
-      // Missing or unknown status values count as active everywhere else too.
       filters.push({ status: { $ne: "blocked" } });
     }
     if (search) {
@@ -102,12 +93,6 @@ export function createUsersRouter(db: Db): Router {
       },
     });
   });
-
-  /**
-   * PATCH /api/users/:id/role — promote or demote an account.
-   * - self role changes are rejected (403 SELF_ROLE_CHANGE)
-   * - the last active administrator cannot be demoted (409 LAST_ACTIVE_ADMIN)
-   */
   usersRouter.patch("/:id/role", async (req, res) => {
     const authUser = getAuthenticatedUser(req);
 
@@ -157,12 +142,6 @@ export function createUsersRouter(db: Db): Router {
     res.json({ user: toPublicUser(updated) });
   });
 
-  /**
-   * PATCH /api/users/:id/status — block or unblock an account.
-   * - blocking yourself is rejected (403 SELF_BLOCK_NOT_ALLOWED)
-   * - the last active administrator cannot be blocked (409 LAST_ACTIVE_ADMIN)
-   * - blocking deletes all of the user's Better Auth sessions immediately
-   */
   usersRouter.patch("/:id/status", async (req, res) => {
     const authUser = getAuthenticatedUser(req);
 

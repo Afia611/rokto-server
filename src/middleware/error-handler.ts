@@ -6,7 +6,6 @@ interface BodyParserError {
   status?: number;
 }
 
-/** Unmatched routes return the standard JSON error envelope. */
 export function notFoundHandler(req: Request, res: Response): void {
   res.status(404).json({
     error: {
@@ -15,12 +14,6 @@ export function notFoundHandler(req: Request, res: Response): void {
     },
   });
 }
-
-/**
- * Central error handler. Known `HttpError`s and body-parser failures become
- * the `{ error: { code, message, details? } }` shape; everything else is
- * logged and returned as a generic 500 without leaking internals.
- */
 export function errorHandler(
   error: unknown,
   _req: Request,

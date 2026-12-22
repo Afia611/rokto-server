@@ -27,7 +27,6 @@ export function createFundingRouter(db:Db, clientUrl:string, gateway:FundingGate
     const {tran_id:tranId,val_id:valId}=parsed.data;
     const stored=await collection().findOne({tranId});
     if(!stored)throw notFound("Transaction not found.","PAYMENT_NOT_FOUND");
-    // A callback never marks success on its own: verify via the provider server.
     const result=await gateway.validate(valId);
     if(!["VALID","VALIDATED"].includes(String(result.status)) ||
       result.tran_id!==tranId || result.val_id!==valId ||
@@ -35,8 +34,6 @@ export function createFundingRouter(db:Db, clientUrl:string, gateway:FundingGate
       throw new HttpError(400,"PAYMENT_VALIDATION_FAILED","Payment could not be verified.");
     }
     const paid=String(result.risk_level)==="0";
-    // Only unconfirmed rows can be updated. Retries and simultaneous callbacks
-    // cannot duplicate a payment or overwrite an already verified payment.
     await collection().findOneAndUpdate({tranId,status:{$ne:"paid"}},{
       $set:{status:paid?"paid":"review",paidAt:paid?new Date():null},
     },{returnDocument:"after"});
@@ -52,8 +49,6 @@ export function createFundingRouter(db:Db, clientUrl:string, gateway:FundingGate
     await settle(req.body);
     res.json({received:true});
   });
-  // Fail/cancel notifications are UI hints only. They are unauthenticated and
-  // must never overwrite paid status. An eventual verified IPN can settle them.
   for(const result of ["fail","cancel"]){
     router.post("/"+result,parseForm,(req,res)=>{
       const id=idSchema.safeParse(req.body?.tran_id);

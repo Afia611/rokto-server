@@ -15,18 +15,12 @@ export function createMeRouter(db: Db): Router {
   const meRouter = Router();
   const requireAuth = createRequireAuth(db);
 
-  // Every /api/me route requires a verified JWT for an active account.
   meRouter.use(requireAuth, requireActive);
 
-  /** GET /api/me — current user loaded fresh from MongoDB. */
   meRouter.get("/", (req, res) => {
     res.json({ user: getAuthenticatedUser(req) });
   });
 
-  /**
-   * PATCH /api/me — updates validated profile fields only. Role, status,
-   * email and password are rejected by the strict schema.
-   */
   meRouter.patch("/", async (req, res) => {
     const authUser = getAuthenticatedUser(req);
 
@@ -71,7 +65,6 @@ export function createMeRouter(db: Db): Router {
     > = { updatedAt: new Date() };
     if (input.name !== undefined) setFields.name = input.name;
     if (input.avatarUrl !== undefined) {
-      // Keep Better Auth's `image` field in sync with the app-level avatarUrl.
       setFields.avatarUrl = input.avatarUrl;
       setFields.image = input.avatarUrl;
     }

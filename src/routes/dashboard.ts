@@ -11,22 +11,12 @@ import {
   requireRole,
 } from "../middleware/auth.js";
 
-/**
- * Dashboard statistics for administrators and volunteers. Counts are always
- * read live from MongoDB; no totals are cached.
- */
 export function createDashboardRouter(db: Db): Router {
   const router = Router();
   const requireAuth = createRequireAuth(db);
 
   router.use(requireAuth, requireActive, requireRole("admin", "volunteer"));
 
-  /**
-   * GET /api/dashboard/stats
-   * - totalDonors: users whose stored role is `donor`
-   * - totalRequests: all blood donation requests in every status
-   * - totalFunding: verified sandbox contributions only
-   */
   router.get("/stats", async (_req, res) => {
     const [totalDonors, totalRequests, paidFunding] = await Promise.all([
       usersCollection(db).countDocuments({ role: "donor" }),

@@ -1,7 +1,3 @@
-// Generated from the supplied nuhil/bangladesh-geocode district and upazila JSON.
-// MIT attribution: GEOCODE-LICENSE.txt in the repository root.
-// Values preserve previously stored Rokto names; labels use the source names.
-// One old-only option is retained explicitly for existing records.
 export interface GeoUpazila { id: string | null; value: string; label: string; bn: string }
 export interface GeoDistrict { id: string; value: string; label: string; bn: string; upazilas: readonly GeoUpazila[] }
 export const GEOCODE: readonly GeoDistrict[] = [

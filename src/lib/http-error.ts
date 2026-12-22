@@ -3,10 +3,6 @@ export interface ErrorDetail {
   message: string;
 }
 
-/**
- * Expected HTTP failure. The error handler serializes it as
- * `{ error: { code, message, details? } }`.
- */
 export class HttpError extends Error {
   readonly status: number;
   readonly code: string;

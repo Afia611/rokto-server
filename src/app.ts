@@ -16,16 +16,10 @@ import { createPublicRouter } from "./routes/public.js";
 import { createUsersRouter } from "./routes/users.js";
 
 export interface AppOptions {
-  /** Optional overrides for the public Rokto Guide chat route (tests). */
   chat?: ChatRouterOptions;
   funding?: FundingGateway;
 }
 
-/**
- * CORS allowlist. Requests without an Origin header (curl, health probes,
- * server-to-server) are allowed without CORS headers; browser requests from
- * unlisted origins get no Access-Control-Allow-Origin header.
- */
 function buildCorsOptions(allowedOrigins: string[]): cors.CorsOptions {
   const allowed = new Set(allowedOrigins);
   return {
@@ -43,10 +37,6 @@ function buildCorsOptions(allowedOrigins: string[]): cors.CorsOptions {
   };
 }
 
-/**
- * Builds the Express application. `db` defaults to the shared connection
- * (connected at startup in index.ts) and can be injected by tests.
- */
 export function createApp(
   db: Db = getDb(),
   options: AppOptions = {},

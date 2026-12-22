@@ -1,19 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 
-/**
- * Rokto Guide — server-side chat domain.
- *
- * Privacy/cost guardrails:
- * - Only the conversation messages supplied in the request are sent to Gemini.
- * - No database rows, account details, JWT claims or request headers are read
- *   or forwarded here, and nothing is persisted (no transcript storage).
- * - Strict input/output limits, a per-IP in-memory rate limiter and a hard
- *   request timeout keep usage bounded.
- * - Provider errors are mapped to safe generic errors; raw provider messages
- *   (which may mention internals) are never returned to the client.
- */
-
 export const WHO_ELIGIBILITY_URL =
   "https://www.who.int/campaigns/world-blood-donor-day/who-can-give-blood";
 export const WHO_DONATION_FAQ_URL =
@@ -30,10 +17,6 @@ export const CHAT_LIMITS = {
   rateLimitWindowMs: 60_000,
 } as const;
 
-/**
- * Required system instructions. Keep this text verbatim; additional safety,
- * language and grounding guidance is appended in CHAT_SYSTEM_PROMPT.
- */
 export const CHAT_SYSTEM_INSTRUCTIONS =
   "You are Rokto Guide, a blood donation education assistant. Answer general questions on eligibility, preparation, donation procedures and aftercare. Do not diagnose, prescribe, determine personal eligibility or recommend individual treatment. Explain that local eligibility criteria vary and final screening must be performed by qualified medical personnel. For urgent symptoms, direct users to appropriate urgent medical care. Politely redirect unrelated questions.";
 
@@ -66,7 +49,6 @@ ${CURATED_WHO_KNOWLEDGE}
 
 export const CHAT_SYSTEM_PROMPT = `${CHAT_SYSTEM_INSTRUCTIONS}\n\n${ADDITIONAL_INSTRUCTIONS}`;
 
-/** First sentence of the system instructions used to detect accidental leaks. */
 const SYSTEM_PROMPT_SENTINEL = CHAT_SYSTEM_INSTRUCTIONS.slice(0, 80);
 
 export const SUGGESTED_QUESTIONS = {
@@ -107,10 +89,6 @@ const chatMessageSchema = z
   })
   .strict();
 
-/**
- * Strict chat payload: only `messages` is accepted, so callers cannot smuggle
- * account fields, system prompts or provider options through the body.
- */
 export const chatRequestSchema = z
   .object({
     messages: z
@@ -152,7 +130,6 @@ export interface ChatGenerationRequest {
   signal: AbortSignal;
 }
 
-/** Produces the raw text reply from the model provider. Injectable for tests. */
 export type ChatGenerator = (request: ChatGenerationRequest) => Promise<string>;
 
 export const CHAT_ERROR_CODES = {
@@ -196,11 +173,6 @@ function isAbortLike(error: unknown): boolean {
   return false;
 }
 
-/**
- * Maps a provider failure to a safe public error descriptor. The original
- * error is intentionally not returned or logged because SDK messages can
- * contain request details or credentials.
- */
 export function classifyChatError(error: unknown): {
   status: number;
   code: string;
@@ -230,11 +202,6 @@ export function classifyChatError(error: unknown): {
   };
 }
 
-/**
- * Normalises model output before it leaves the server: strips control
- * characters, caps length and refuses replies that echo the system prompt or
- * an API key. Returns an empty string when the output must be discarded.
- */
 export function sanitizeModelReply(
   raw: unknown,
   secret?: string | null,
@@ -297,10 +264,6 @@ export interface RateLimiter {
   check(key: string): RateLimitResult;
 }
 
-/**
- * Small in-memory fixed-window limiter keyed by client IP. Suitable for a
- * single instance; entries are swept lazily so memory stays bounded.
- */
 export function createRateLimiter(options: {
   max: number;
   windowMs: number;
@@ -317,7 +280,6 @@ export function createRateLimiter(options: {
       const entry = entries.get(key);
       if (!entry || entry.resetAt <= currentTime) {
         if (!entry && entries.size >= maxKeys) {
-          // Evict the oldest entry (Map preserves insertion order).
           const oldest = entries.keys().next().value;
           if (oldest !== undefined) entries.delete(oldest);
         }

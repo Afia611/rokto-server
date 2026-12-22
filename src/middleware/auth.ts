@@ -14,7 +14,6 @@ type RemoteJwkSet = ReturnType<typeof createRemoteJWKSet>;
 
 let cachedJwks: { url: string; set: RemoteJwkSet } | null = null;
 
-/** Lazily created, cached remote JWK set pointing at Better Auth's JWKS. */
 function getJwks(): RemoteJwkSet {
   const { betterAuthUrl } = getEnv();
   const url = `${betterAuthUrl}${JWKS_PATH}`;
@@ -34,11 +33,6 @@ function readBearerToken(req: Request): string | null {
   return match?.[1] ?? null;
 }
 
-/**
- * Verifies signature (via Better Auth JWKS), expiry, issuer, audience and
- * subject. Only identity (`sub`) is taken from the token; role and status are
- * always read from the database afterwards.
- */
 export async function verifyAccessToken(token: string): Promise<JWTPayload> {
   const { betterAuthUrl } = getEnv();
   try {
@@ -67,7 +61,6 @@ export async function verifyAccessToken(token: string): Promise<JWTPayload> {
         "INVALID_TOKEN",
       );
     }
-    // JWKS endpoint unreachable / timed out: this is not the caller's fault.
     throw new HttpError(
       503,
       "AUTH_UNAVAILABLE",
@@ -76,7 +69,6 @@ export async function verifyAccessToken(token: string): Promise<JWTPayload> {
   }
 }
 
-/** Returns the database-backed user attached by `requireAuth`. */
 export function getAuthenticatedUser(req: Request): PublicUser {
   const user = req.auth?.user;
   if (!user) {
@@ -85,13 +77,6 @@ export function getAuthenticatedUser(req: Request): PublicUser {
   return user;
 }
 
-/**
- * Builds the authentication middleware around a database handle.
- *
- * Requires a valid Bearer JWT and loads the matching user from the shared
- * MongoDB `user` collection. The fresh database row (role/status included) is
- * attached as `req.auth.user`, never taken from token claims.
- */
 export function createRequireAuth(db: Db) {
   return async function requireAuth(
     req: Request,
@@ -136,7 +121,6 @@ export function createRequireAuth(db: Db) {
   };
 }
 
-/** Rejects blocked accounts with 403 ACCOUNT_BLOCKED. */
 export function requireActive(
   req: Request,
   _res: Response,
@@ -159,7 +143,6 @@ export function requireActive(
   next();
 }
 
-/** Allows only the listed roles; everyone else receives 403 FORBIDDEN. */
 export function requireRole(...roles: UserRole[]): RequestHandler {
   return (req, _res, next) => {
     const user = req.auth?.user;

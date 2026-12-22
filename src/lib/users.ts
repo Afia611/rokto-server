@@ -12,7 +12,6 @@ import {
   type UserDocument,
 } from "./serialize-user.js";
 
-/** Collection names created by Better Auth's MongoDB adapter. */
 export const USER_COLLECTION = "user";
 export const SESSION_COLLECTION = "session";
 
@@ -23,10 +22,6 @@ export function usersCollection(db: Db): Collection<UserDocument> {
   return db.collection<UserDocument>(USER_COLLECTION);
 }
 
-/**
- * Matches documents created by the Better Auth adapter (ObjectId `_id`), plus
- * string `_id` and legacy `id` fields so either representation resolves.
- */
 export function buildUserIdFilter(id: string): Filter<UserDocument> {
   const clauses: Filter<UserDocument>[] = [{ id }, { _id: id }];
   if (OBJECT_ID_PATTERN.test(id)) {
@@ -63,15 +58,10 @@ export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** True when the target is a non-blocked administrator. */
 export function isActiveAdmin(doc: UserDocument): boolean {
   return normalizeRole(doc.role) === "admin" && normalizeStatus(doc.status) === "active";
 }
 
-/**
- * Counts active administrators other than `except`. A missing status counts
- * as active, matching `normalizeStatus`.
- */
 export async function countOtherActiveAdmins(
   db: Db,
   except: UserDocument,
@@ -83,10 +73,6 @@ export async function countOtherActiveAdmins(
   });
 }
 
-/**
- * Deletes every Better Auth session belonging to a user so a blocked account
- * is signed out everywhere immediately.
- */
 export async function revokeUserSessions(db: Db, user: PublicUser): Promise<number> {
   const candidates: (ObjectId | string)[] = [user.id];
   if (isObjectIdString(user.id)) {

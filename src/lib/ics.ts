@@ -1,15 +1,5 @@
 import type { DonationCommitment } from "./donation.js";
 
-/**
- * Calendar (.ics) generation for accepted donation commitments.
- *
- * The stored donation date/time are Bangladesh local wall-clock values, so
- * they are emitted directly with `TZID=Asia/Dhaka` (backed by a fixed +06
- * VTIMEZONE, since Bangladesh has no daylight saving). Only the appointment
- * title, hospital location and a generic reminder are included — never the
- * recipient's or requester's name, contact details or request message.
- */
-
 export const ICS_TIMEZONE = "Asia/Dhaka";
 
 function pad2(value: number): string {
@@ -39,7 +29,6 @@ function parseTime(time: string): [number, number] {
   return [Number(match[1]), Number(match[2])];
 }
 
-/** Local wall-clock timestamp in ICS basic format (`YYYYMMDDTHHMMSS`). */
 function formatLocalDateTime(
   date: string,
   time: string,
@@ -47,8 +36,6 @@ function formatLocalDateTime(
 ): string {
   const [year, month, day] = parseDate(date);
   const [hours, minutes] = parseTime(time);
-  // UTC arithmetic is used purely as a calendar calculator for the local
-  // wall-clock values; no timezone conversion is applied.
   const shifted = new Date(
     Date.UTC(year, month - 1, day, hours + addHours, minutes, 0),
   );
@@ -64,7 +51,6 @@ function formatUtcTimestamp(value: Date): string {
     .replace(/\.\d{3}Z$/, "Z");
 }
 
-/** Escapes text content per RFC 5545 (backslash, semicolon, comma, newline). */
 export function escapeIcsText(value: string): string {
   return value
     .replace(/\r\n?|\n/g, "\n")
@@ -74,10 +60,6 @@ export function escapeIcsText(value: string): string {
     .replace(/\n/g, "\\n");
 }
 
-/**
- * Folds content lines to at most 75 octets, continuing with CRLF + space.
- * Counts UTF-8 bytes so non-ASCII locations remain valid.
- */
 function foldLine(line: string): string {
   const encoder = new TextEncoder();
   if (encoder.encode(line).length <= 75) return line;

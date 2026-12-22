@@ -71,7 +71,6 @@ export function createSandboxGateway(options: {
   password: string;
   serverUrl: string;
 }): FundingGateway {
-  // Sandbox environment only — no real payments.
   const host = "https://sandbox.sslcommerz.com";
 
   async function request(url: string, init?: RequestInit) {
@@ -88,7 +87,6 @@ export function createSandboxGateway(options: {
 
       return (await response.json()) as Record<string, unknown>;
     } catch {
-      // Never expose provider credentials or customer information.
       throw new HttpError(
         502,
         "PAYMENT_GATEWAY_ERROR",

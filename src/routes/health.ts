@@ -1,10 +1,6 @@
 import { Router } from "express";
 import type { Db } from "mongodb";
 
-/**
- * GET /health — verifies the process is up and pings MongoDB. Returns 503
- * with `status: "degraded"` when the database cannot be reached.
- */
 export function createHealthRouter(db: Db): Router {
   const router = Router();
 

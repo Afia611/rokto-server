@@ -1,8 +1,3 @@
-/**
- * Domain constants shared with blood-donation-client (`src/lib/blood.ts`).
- * Keep both copies in sync.
- */
-
 export const BLOOD_GROUPS = [
   "A+",
   "A-",
@@ -35,12 +30,10 @@ export function isUserRole(value: unknown): value is UserRole {
   );
 }
 
-/** Unknown or legacy role values fall back to the least-privileged role. */
 export function normalizeRole(value: unknown): UserRole {
   return isUserRole(value) ? value : "donor";
 }
 
-/** Only an explicit "blocked" value blocks an account. */
 export function normalizeStatus(value: unknown): AccountStatus {
   return value === "blocked" ? "blocked" : "active";
 }

@@ -4,11 +4,7 @@ import { getEnv } from "../config/env.js";
 let client: MongoClient | null = null;
 let connecting: Promise<MongoClient> | null = null;
 
-/**
- * Connects to MongoDB once and reuses the client. Both the client and this API
- * point at the same database, so Better Auth collections (`user`, `session`,
- * `account`, `jwks`) are read and updated in place.
- */
+
 export async function connectToDatabase(): Promise<Db> {
   const env = getEnv();
   if (client) return client.db(env.mongodbDbName);
@@ -36,7 +32,6 @@ export async function connectToDatabase(): Promise<Db> {
   return connected.db(env.mongodbDbName);
 }
 
-/** Returns the shared database handle. Throws if called before connecting. */
 export function getDb(): Db {
   if (!client) {
     throw new Error("Database is not connected. Call connectToDatabase() first.");
@@ -44,7 +39,6 @@ export function getDb(): Db {
   return client.db(getEnv().mongodbDbName);
 }
 
-/** Closes the shared client, e.g. during graceful shutdown. */
 export async function closeDatabase(): Promise<void> {
   const current = client;
   client = null;

@@ -1,4 +1,3 @@
-/** Aggregate time windows are based on Bangladesh local calendar days. */
 export type AnalyticsPeriod = "daily" | "weekly" | "monthly";
 const day=86400000;
 const offset=6*3600000;

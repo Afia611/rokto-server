@@ -27,10 +27,6 @@ const localitySchema = (label: string) =>
     .min(2, `${label} must be at least 2 characters.`)
     .max(64, `${label} must be 64 characters or fewer.`);
 
-/**
- * Optional avatar URL. An empty string or `null` clears the stored value;
- * otherwise only http(s) URLs up to 2048 characters are accepted.
- */
 const avatarUrlSchema = z
   .union([
     z.literal(""),
@@ -43,11 +39,6 @@ const avatarUrlSchema = z
   ])
   .transform((value) => (value === "" || value === null ? null : value));
 
-/**
- * Editable profile fields only. `.strict()` rejects anything else (including
- * `role`, `status`, `email` and `password`) so privilege fields can never be
- * changed through this endpoint.
- */
 export const updateMeSchema = z
   .object({
     name: nameSchema.optional(),
@@ -110,10 +101,6 @@ export const listUsersQuerySchema = z.object({
       .enum(ACCOUNT_STATUSES, { error: "Status filter must be active or blocked." })
       .optional(),
   ),
-  /**
-   * When `"true"`, narrows the directory to active donors who are both
-   * available and have explicitly consented to directory listing.
-   */
   available: z.preprocess(
     emptyToUndefined,
     z
@@ -139,7 +126,6 @@ export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
 export type UpdateRoleInput = z.infer<typeof updateRoleSchema>;
 export type UpdateStatusInput = z.infer<typeof updateStatusSchema>;
 
-/** Converts Zod issues into the API's `{ field, message }` error details. */
 export function formatZodIssues(error: z.ZodError): ErrorDetail[] {
   return error.issues.map((issue) => ({
     field: issue.path.length > 0 ? issue.path.map(String).join(".") : "body",

@@ -1,10 +1,6 @@
 import type { Collection, Db, ObjectId } from "mongodb";
 import type { BloodGroup } from "./blood.js";
 
-/**
- * Blood donation request domain. Keep statuses and collection names in sync
- * with blood-donation-client (`src/lib/donation.ts`).
- */
 
 export const DONATION_REQUESTS_COLLECTION = "donationRequests";
 
@@ -26,17 +22,12 @@ export function isDonationRequestStatus(
   );
 }
 
-/** Unknown or malformed statuses fail closed to the initial `pending` state. */
 export function normalizeDonationRequestStatus(
   value: unknown,
 ): DonationRequestStatus {
   return isDonationRequestStatus(value) ? value : "pending";
 }
 
-/**
- * Shape stored in the shared `donationRequests` collection.
- * Identity, ownership, donor details and timestamps are server-owned.
- */
 export interface DonationRequestDocument {
   _id: ObjectId;
   requesterId: string;
@@ -48,9 +39,7 @@ export interface DonationRequestDocument {
   hospitalName: string;
   fullAddress: string;
   bloodGroup: BloodGroup;
-  /** Bangladesh local calendar date in `YYYY-MM-DD` format. */
   donationDate: string;
-  /** Bangladesh local 24-hour time in `HH:mm` format. */
   donationTime: string;
   requestMessage: string;
   status: DonationRequestStatus;
@@ -83,12 +72,6 @@ export interface PublicDonationRequest {
   updatedAt: string | null;
 }
 
-/**
- * Minimal public projection for shareable pending requests. Deliberately
- * contains only the blood group, district/upazila and donation date (plus the
- * id used in the URL): never recipient names, requester identity or contact
- * details, hospital address, messages or donor information.
- */
 export interface PublicDonationShare {
   id: string;
   bloodGroup: BloodGroup;
@@ -97,11 +80,6 @@ export interface PublicDonationShare {
   donationDate: string;
 }
 
-/**
- * Read-only projection for a donor's accepted commitments. Shows recipient,
- * hospital/location, schedule and status, but never requester contact
- * details, request messages or donor contact fields.
- */
 export interface DonationCommitment {
   id: string;
   bloodGroup: BloodGroup;
@@ -141,16 +119,10 @@ function readIsoDate(value: unknown): string | null {
   return null;
 }
 
-/**
- * Explicit allowlist serializer. Never spreads raw documents, so unexpected
- * fields added by other tools or older versions are not exposed.
- */
 export function toPublicDonationRequest(
   doc: DonationRequestDocument,
 ): PublicDonationRequest {
   const status = normalizeDonationRequestStatus(doc.status);
-  // Donor identity is only meaningful while a donor is actively assigned.
-  // Leaving in-progress hides it for terminal requests as an extra guard.
   const hasDonor = status === "inprogress";
   return {
     id: String(doc._id),
@@ -175,7 +147,6 @@ export function toPublicDonationRequest(
   };
 }
 
-/** Explicit allowlist serializer for public pending-request sharing. */
 export function toPublicDonationShare(
   doc: DonationRequestDocument,
 ): PublicDonationShare {
@@ -188,7 +159,6 @@ export function toPublicDonationShare(
   };
 }
 
-/** Explicit allowlist serializer for the signed-in donor's commitments. */
 export function toDonationCommitment(
   doc: DonationRequestDocument,
 ): DonationCommitment {
@@ -208,10 +178,6 @@ export function toDonationCommitment(
   };
 }
 
-/**
- * Creates the query indexes used by the request lists. Safe to call on every
- * startup; MongoDB treats identical index definitions as a no-op.
- */
 export async function ensureDonationRequestIndexes(db: Db): Promise<void> {
   await donationRequestsCollection(db).createIndexes([
     {
